@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#101317" />
+    <title>Mirror Lab · Vehicle glare simulator</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <img src="mark.svg" width="36" height="36" alt="" />
+      <h1>Mirror Lab</h1>
+      <span class="subtitle">Vehicle visibility simulator</span>
+      <button id="help"><i data-icon="help"></i>How it works</button>
+      <button id="reset"><i data-icon="undo"></i>Reset</button>
+    </header>
+    <main>
+      <section id="visual" aria-label="Simulation">
+        <div id="road">
+          <canvas
+            id="scene"
+            tabindex="0"
+            aria-label="Road from above. Move the orange car by dragging it or using the arrow keys."
+          ></canvas>
+          <div id="handle" aria-hidden="true"></div>
+          <button id="status" aria-haspopup="dialog">
+            <span class="glare-icon"><i data-icon="sun"></i></span>
+            <span><span class="small">Glare potential</span><strong id="level"></strong></span>
+            <span class="meter"><b></b><b></b><b></b><b></b><b></b></span>
+          </button>
+          <button id="layerButton" aria-expanded="false" aria-controls="layers">
+            <i data-icon="layers"></i>Layers<i data-icon="down"></i>
+          </button>
+          <div id="layers" hidden>
+            <label><input type="checkbox" data-layer="coverage" />Mirror coverage</label>
+            <label><input type="checkbox" data-layer="blind" />Blind spots</label>
+            <label><input type="checkbox" data-layer="paths" />Headlight paths</label>
+            <label><input type="checkbox" data-layer="distance" />Distance guide</label>
+          </div>
+          <div id="blindWarning" hidden></div>
+          <div class="dragHint"><i data-icon="move"></i>Drag the orange car</div>
+          <div class="direction">Travel direction<i data-icon="arrow"></i></div>
+        </div>
+        <div id="previews" aria-label="Live mirror views">
+          <button data-view="0">
+            <span><b class="dot"></b>Left mirror<small></small></span><canvas></canvas>
+          </button>
+          <button data-view="1">
+            <span><b class="dot"></b>Rearview<small></small></span><canvas></canvas>
+          </button>
+          <button data-view="2">
+            <span><b class="dot"></b>Right mirror<small></small></span><canvas></canvas>
+          </button>
+        </div>
+      </section>
+      <aside aria-label="Simulation controls">
+        <section>
+          <h2><i data-icon="car"></i>Your vehicle</h2>
+          <div id="cars" class="choices" role="group" aria-label="Vehicle type">
+            <button data-vehicle="Sedan">Sedan</button>
+            <button data-vehicle="SUV">SUV</button>
+            <button data-vehicle="Pickup">Pickup</button>
+          </div>
+        </section>
+        <section id="mirrorPanel">
+          <h2><i data-icon="mirror"></i>Mirrors</h2>
+          <div class="segmented" role="group" aria-label="Select mirror">
+            <button data-view="0"><b class="dot"></b>Left</button>
+            <button data-view="1"><b class="dot"></b>Rearview</button>
+            <button data-view="2"><b class="dot"></b>Right</button>
+          </div>
+          <div class="row">
+            <label for="type">Mirror type</label>
+            <div class="select">
+              <select id="type">
+                <option>Flat</option>
+                <option>Convex</option>
+                <option>Wide angle</option></select
+              ><i data-icon="down"></i>
+            </div>
+          </div>
+          <div class="slider">
+            <label for="angle">Mirror angle<output for="angle"></output></label>
+            <input type="range" id="angle" min="-12" max="12" step=".5" />
+            <div class="ends" id="angleEnds"><span>Left</span><span>Right</span></div>
+          </div>
+          <label class="row">Night dimming<input type="checkbox" role="switch" id="dim" /></label>
+        </section>
+        <section id="lightPanel">
+          <h2><i data-icon="beam"></i>Following vehicle</h2>
+          <div class="segmented" role="group" aria-label="Headlights">
+            <button data-beam="0">Off</button
+            ><button data-beam="1"><i data-icon="low"></i>Low beam</button
+            ><button data-beam="2"><i data-icon="beam"></i>High beam</button>
+          </div>
+          <div class="slider">
+            <label for="behind">Distance behind<output for="behind"></output></label>
+            <input type="range" id="behind" min="0" max="25" step=".1" />
+          </div>
+          <div class="slider">
+            <label for="offset">Lateral offset<output for="offset"></output></label>
+            <input type="range" id="offset" min="-4.35" max="4.35" step=".05" />
+            <div class="ends"><span>Left</span><span>Right</span></div>
+          </div>
+          <details id="aimPanel">
+            <summary>Headlight settings<i data-icon="down"></i></summary>
+            <div class="slider">
+              <label for="height">Lamp height<output for="height"></output></label
+              ><input type="range" id="height" min=".45" max="1.5" step=".05" />
+            </div>
+            <div class="slider">
+              <label for="aim">Horizontal aim<output for="aim"></output></label
+              ><input type="range" id="aim" min="-35" max="35" step="1" />
+              <div class="ends"><span>Left</span><span>Right</span></div>
+            </div>
+            <div class="slider">
+              <label for="pitch">Vertical aim<output for="pitch"></output></label
+              ><input type="range" id="pitch" min="-8" max="8" step=".25" />
+              <div class="ends"><span>Down</span><span>Up</span></div>
+            </div>
+          </details>
+          <div id="result" role="status"></div>
+        </section>
+      </aside>
+    </main>
+    <dialog id="info" aria-labelledby="infoTitle">
+      <form method="dialog">
+        <button aria-label="Close"><i data-icon="close"></i></button>
+      </form>
+      <h2 id="infoTitle">How it works</h2>
+      <p id="explain"></p>
+      <h3>Explore the road</h3>
+      <p>
+        Drag the orange car or focus the road and use the arrow keys. Distance is measured between
+        vehicle centers along the road. To move alongside, shift into the next lane first. The white car
+        faces right on desktop and up on narrow screens.
+      </p>
+      <h3>Read the colors</h3>
+      <p>
+        The three colored fans show horizontal mirror coverage. Red hatching marks places behind the
+        driver outside all three mirrors. The warning appears when the center of the orange car is in a
+        mirror blind spot. An edge may still be visible. You may still see them directly or by turning
+        your head.
+      </p>
+      <p>
+        Select a mirror preview or a colored tab to adjust it. Angles are relative to a preset. A 1°
+        adjustment turns the reflected view by 2°. The side views start 16° outward and the rearview
+        starts straight back. Curved glass widens the field and makes the image smaller. Gray edges in
+        the preview indicate blocked angles.
+      </p>
+      <h3>Test glare</h3>
+      <p>
+        Gold lines trace modeled headlight reflections to the driver's eye. Compare high and low beams,
+        change headlight aim or height, or dim the selected mirror. The meter uses the strongest mirror,
+        with illustrative levels based on beam direction, distance and reflection. Select the meter for
+        the current reading.
+      </p>
+      <p>
+        <strong
+          >This model cannot predict temporary blindness or determine safe driving settings.</strong
+        >
+        The vehicles, lamp patterns, mirror fields, and brightness levels are approximations. The
+        previews illustrate horizontal coverage. They omit detailed bodywork, direct vision, weather, eye
+        adaptation and individual sensitivity.
+      </p>
+      <a href="https://www.nhtsa.gov/sites/nhtsa.gov/files/811006.pdf" target="_blank" rel="noopener"
+        >NHTSA research on headlamp glare ↗</a
+      >
+    </dialog>
+    <script src="model.js"></script>
+    <script src="art.js"></script>
+    <script src="scene.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
