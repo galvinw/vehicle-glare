@@ -8,70 +8,82 @@ const Trace = ((Optics) => {
     if (fields[m.i]?.key === key) return fields[m.i].bands;
     // Intersect the reflected beam with stations along the road. Each station
     // cuts the sampled aperture into a cross section in the x,z plane.
-    const columns = [],
+    const groups = new Map(),
       nu = 100,
       nv = 68;
     for (let i = 0; i <= nu; i++) {
-      const rays = [];
+      const byWindow = new Map();
       for (let j = 0; j <= nv; j++) {
         const { p, d, open } = ray(m, (i / nu - 0.5) * m.width, (j / nv - 0.5) * m.height);
-        if (open) rays.push({ x: p.x, y: p.y, z: p.z, dx: d.x / d.y, dz: d.z / d.y });
+        if (open) {
+          const id = Optics.opening(m, p, d);
+          if (!byWindow.has(id)) byWindow.set(id, []);
+          byWindow.get(id).push({ x: p.x, y: p.y, z: p.z, dx: d.x / d.y, dz: d.z / d.y });
+        }
       }
-      if (rays.length) columns.push(rays);
+      for (const [id, rays] of byWindow) {
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(rays);
+      }
     }
     const bands = [];
-    let band = [];
-    for (let k = Math.ceil(m.y * 10); k <= far * 10; k++) {
-      const y = k / 10;
-      let lo = Infinity,
-        hi = -Infinity;
-      for (const col of columns) {
-        let a = 0,
-          b = col.length - 1;
-        while (b - a > 1) {
-          const h = (a + b) >> 1,
-            r = col[h];
-          if (r.z + (y - r.y) * r.dz < z) a = h;
-          else b = h;
-        }
-        const s = col[a],
-          t = col[b],
-          z0 = s.z + (y - s.y) * s.dz,
-          z1 = t.z + (y - t.y) * t.dz;
-        if (y < s.y || y < t.y || z < z0 || z > z1 || z1 <= z0) continue;
-        const f = (z - z0) / (z1 - z0);
-        const x = (1 - f) * (s.x + (y - s.y) * s.dx) + f * (t.x + (y - t.y) * t.dx);
-        lo = Math.min(lo, x);
-        hi = Math.max(hi, x);
-      }
-      // Refine both edges against the inverse specular solution. A finite
-      // aperture grid can otherwise leave bands of false occlusion at long range.
-      const visible = (x) => Optics.sees(m, x, y, z);
-      const mid = (lo + hi) * 0.5;
-      if (lo <= hi && visible(mid)) {
-        function refine(seed, sign) {
-          let inside = mid,
-            outside = seed,
-            step = 0.01;
-          if (visible(seed)) {
-            inside = seed;
-            while (visible(inside + sign * step) && step < 64) step *= 2;
-            outside = inside + sign * step;
+    for (const [id, columns] of groups) {
+      let band = [];
+      for (let k = Math.ceil(m.y * 10); k <= far * 10; k++) {
+        const y = k / 10;
+        let lo = Infinity,
+          hi = -Infinity;
+        for (const col of columns) {
+          let a = 0,
+            b = col.length - 1;
+          while (b - a > 1) {
+            const h = (a + b) >> 1,
+              r = col[h];
+            if (r.z + (y - r.y) * r.dz < z) a = h;
+            else b = h;
           }
-          for (let k = 0; k < 24 && Math.abs(inside - outside) > 0.000002; k++) {
-            const candidate = (inside + outside) / 2;
-            if (visible(candidate)) inside = candidate;
-            else outside = candidate;
-          }
-          return (inside + outside) / 2;
+          const s = col[a],
+            t = col[b],
+            z0 = s.z + (y - s.y) * s.dz,
+            z1 = t.z + (y - t.y) * t.dz;
+          if (y < s.y || y < t.y || z < z0 || z > z1 || z1 <= z0) continue;
+          const f = (z - z0) / (z1 - z0);
+          const x = (1 - f) * (s.x + (y - s.y) * s.dx) + f * (t.x + (y - t.y) * t.dx);
+          lo = Math.min(lo, x);
+          hi = Math.max(hi, x);
         }
-        band.push({ lo: refine(lo, -1), hi: refine(hi, 1), y });
-      } else if (band.length) {
-        bands.push(band);
-        band = [];
+        // Refine both edges against the inverse specular solution. A finite
+        // aperture grid can otherwise leave bands of false occlusion at long range.
+        const visible = (x) => {
+          const hit = Optics.specular(m, { x, y, z });
+          return !!hit && Optics.opening(m, hit.p, hit.d) === id;
+        };
+        const mid = (lo + hi) * 0.5;
+        if (lo <= hi && visible(mid)) {
+          function refine(seed, sign) {
+            let inside = mid,
+              outside = seed,
+              step = 0.01;
+            if (visible(seed)) {
+              inside = seed;
+              while (visible(inside + sign * step) && step < 64) step *= 2;
+              outside = inside + sign * step;
+            }
+            for (let k = 0; k < 24 && Math.abs(inside - outside) > 0.000002; k++) {
+              const candidate = (inside + outside) / 2;
+              if (visible(candidate)) inside = candidate;
+              else outside = candidate;
+            }
+            return (inside + outside) / 2;
+          }
+          band.push({ lo: refine(lo, -1), hi: refine(hi, 1), y });
+        } else if (band.length) {
+          bands.push(band);
+          band = [];
+        }
       }
+      if (band.length) bands.push(band);
     }
-    if (band.length) bands.push(band);
     fields[m.i] = { key, bands };
     return bands;
   }
@@ -220,6 +232,128 @@ const Trace = ((Optics) => {
   }
   // Rays that meet our own car terminate on its painted side or the cabin frame.
   // y and z are world positions, so door seams and glass move with the reflection.
+  // World-locked procedural materials. They do not enter the illuminance integral.
+  const fract = (x) => x - Math.floor(x);
+  function grain(x, y) {
+    let z = Math.imul(Math.floor(x), 197279) ^ Math.imul(Math.floor(y), 1577334677);
+    z = Math.imul(z ^ (z >>> 16), 0x7feb352d);
+    return ((z ^ (z >>> 15)) >>> 0) / 4294967296;
+  }
+  function noise(x, y) {
+    const i = Math.floor(x),
+      j = Math.floor(y),
+      u = fract(x),
+      v = fract(y);
+    const a = u * u * (3 - 2 * u),
+      b = v * v * (3 - 2 * v);
+    return (
+      ((1 - a) * grain(i, j) + a * grain(i + 1, j)) * (1 - b) +
+      ((1 - a) * grain(i, j + 1) + a * grain(i + 1, j + 1)) * b
+    );
+  }
+  function sky(d) {
+    const theta = Math.atan2(d.x, d.y),
+      alt = Math.asin(clamp(d.z, -1, 1));
+    const x = theta * 5,
+      y = alt * 11,
+      cloud =
+        noise(x + 34, y + 1) * 0.52 +
+        noise(x * 2, y * 2) * 0.24 +
+        noise(5 * x, y * 5) * 0.15 +
+        noise(10 * x, y * 10) * 0.09;
+    const horizon = Math.exp(-Math.max(0, alt) * 6);
+    const mist = clamp((cloud - 0.39) * 3, 0, 1) * (0.5 + 0.5 * cloud);
+    const city = theta * 69,
+      building = 0.01 + 0.05 * grain(city, 58);
+    if (alt < building) {
+      const lit = fract(city * 4) < 0.45 && fract(alt * 290) < 0.52 && grain(city * 4, alt * 290) > 0.72;
+      if (lit) return [236, 186, 105];
+      const k = 21 + 18 * grain(city, 43);
+      return [k, k + 5, k + 16];
+    }
+    const star = grain(theta * 530, alt * 530) > 0.9991 ? 100 * (1 - mist) : 0;
+    const edge = 6 * noise(22 * x, 28 * y);
+    const base = mist * 65 + edge + star;
+    return [19 + 186 * horizon + base, 38 + 122 * horizon + base, 75 + 70 * horizon + base];
+  }
+  function pavement(x, y, dist) {
+    const detail = clamp(12 / dist, 0.1, 1);
+    const grit = (grain(x * 145, y * 145) - 0.5) * 29 * detail;
+    const track = Math.cos((2 * Math.PI * x) / 1.8);
+    const seam = fract(y / 4.5) < 0.005 || Math.abs(fract(x / 3.6) - 0.5) < 0.002;
+    return (
+      37 + grit + track * 5 + 10 * noise(x * 4, y * 0.6) + Math.min(10, dist * 0.55) - (seam ? 16 : 0)
+    );
+  }
+  function cabin(q, m) {
+    const { p, d } = q,
+      c = m.car;
+    const tSide = (((d.x > 0 ? 1 : -1) * c.w) / 2 - p.x) / d.x;
+    const tRear = (c.window - p.y) / d.y;
+    const tTop = d.z > 0 ? (c.roof - p.z) / d.z : Infinity;
+    const tSeat = d.z < 0 ? (c.eye - 0.64 - p.z) / d.z : Infinity;
+    const t = Math.min(tSide, tRear, tTop, tSeat);
+    const x = p.x + t * d.x,
+      y = p.y + t * d.y,
+      z = p.z + t * d.z;
+    if (t === tTop) {
+      // Roof lining, panoramic shade and overhead light console.
+      const edge = Math.min(0.55 - Math.abs(x), y + 0.68, 0.69 - y);
+      const fiber = 12 * grain(x * 550, y * 550);
+      if (y < -0.45 && Math.abs(x) < 0.215) {
+        const inside = Math.abs(x) < 0.178 && y > -0.71 && y < -0.502;
+        if (inside && Math.abs(x) > 0.098) return [198 + fiber, 184 + fiber, 149 + fiber];
+        if (inside && Math.abs(x) < 0.068 && y < -0.54) return [32 + fiber, 39 + fiber, 47 + fiber];
+        return [91 + fiber, 102 + fiber, 111 + fiber];
+      }
+      if (Math.abs(edge) < 0.014) return [30, 37, 49];
+      if (edge > 0.01) {
+        const k = 24 + 28 * noise(x * 8 + 4, y * 8) + fiber * 0.5;
+        return [k, k + 15, k + 30];
+      }
+      const k = 90 + fiber + 20 * Math.sin(y * 4) - Math.abs(x) * 41;
+      return [k + 10, k + 6, k];
+    }
+    if (t === tSeat) {
+      const central = Math.abs(x);
+      if (central < 0.17) {
+        const ring = Math.hypot(x, fract((y + 0.05) * 5) / 5 - 0.1);
+        if (ring < 0.072) return ring > 0.06 ? [152, 159, 169] : [12, 18, 21];
+        if (y < -0.45 && central < 0.08) return [129, 138, 143];
+        const edge = central > 0.155 || Math.abs(y - 0.15) < 0.015;
+        if (edge) return [185, 190, 193];
+      }
+      const stitch = Math.abs(fract((central + 0.03) * 8) - 0.5) < 0.025 && fract(y * 42) < 0.6;
+      const k = stitch
+        ? 150
+        : 29 + 11 * Math.cos(51 * x) + 11 * grain(x * 250, y * 250) + 15 * noise(x * 4, y * 3);
+      return [k + 8, k, k - 4];
+    }
+    if (t === tSide) {
+      const h = z - c.eye;
+      const seam = Math.abs(y - 0.25);
+      const k = 30 + 25 * noise(y * 6, h * 8) + 10 * grain(y * 500, h * 500);
+      if (h > -0.24 && h < 0.16 && seam > 0.085 && y < c.window - 0.2) {
+        // Tinted cabin glass and the edge of the occupied seat, no invented traffic.
+        const rim = Math.min(h + 0.24, 0.16 - h, seam - 0.085, c.window - 0.2 - y);
+        if (rim < 0.018) return [12, 18, 30];
+        const sun = 18 * Math.cos(y * 16) + 80 * (h + 0.25);
+        return [k + sun * 0.5, k + sun * 0.7 + 12, k + sun + 22];
+      }
+      if (seam < 0.037) return [22, 25, 35];
+      if (h < -0.26 && h > -0.29) return [159, 174, 185];
+      if (h < -0.34 && h > -0.4 && y > -0.31 && y < -0.05) return [161, 170, 177];
+      return [k, k + 4, k + 10];
+    }
+    const edge = Math.min(c.aperture - Math.abs(x), z - c.sill, c.roof - z);
+    if (edge > 0) {
+      const v = 126 + 30 * Math.cos(6 * x) + 10 * grain(x * 15, z * 320);
+      return [v, v + 11, v + 25];
+    }
+    if (edge > -0.03) return [19, 24, 33];
+    const k = 40 + 8 * grain(x * 150, z * 250) + 16 * Math.cos(16 * x);
+    return [k + 7, k + 2, k];
+  }
   function ownSurface(q, m) {
     const { p, d } = q,
       c = m.car;
@@ -238,8 +372,20 @@ const Trace = ((Optics) => {
         rel < 0.15 - 0.37 * Math.max(y - end + 0.55, 0)
       ) {
         if (seam < 0.055 || y > end - 0.06) return [15, 20, 28];
-        const tint = 35 + 105 * (rel + 0.27) + 17 * Math.sin(4 * y + rel * 3);
-        return [tint * 0.72, tint * 0.9, tint + 18];
+        // The exterior glass also reflects the surrounding road and sky.
+        const normal = Optics.V(m.side * 0.993, 0, 0.118);
+        const reflected = Optics.add(d, normal, -2 * Optics.dot(normal, d));
+        const tint = 12 + 12 * noise(y * 9, rel * 9) + 8 * Math.cos(19 * y);
+        if (reflected.z > 0) {
+          const rgb = sky(reflected);
+          return [rgb[0] * 0.44 + tint, rgb[1] * 0.5 + tint, rgb[2] * 0.6 + tint];
+        }
+        const dist = -z / reflected.z,
+          xx = (m.side * c.w) / 2 + reflected.x * dist,
+          yy = y + reflected.y * dist;
+        const line = Math.abs(Math.abs(xx) - 1.8) < 0.07 && fract(yy / 3.4) < 0.48;
+        const k = tint + 0.42 * pavement(xx, yy, dist) + (line ? 55 : 0);
+        return [k * 0.75, k, k + 16];
       }
       if (y > c.l / 2 - 0.19 && rel < -0.16 && rel > -0.36) return [229, 49, 36];
       if (seam < 0.009) return [48, 56, 69];
@@ -256,17 +402,9 @@ const Trace = ((Optics) => {
       const paint = 166 + 53 * Math.cos(10 * (rel + 0.31)) + 12 * Math.cos(y * 3);
       return [paint, paint + 7, paint + 17];
     }
-    if (!m.side) {
-      const t = (c.window - p.y) / d.y,
-        x = p.x + t * d.x,
-        z = p.z + t * d.z;
-      const edge = Math.min(c.aperture - Math.abs(x), z - c.sill, c.roof - z);
-      if (edge > 0) return [112, 128, 145];
-      if (edge > -0.035) return [15, 17, 22];
-      const k = 48 + 22 * Math.cos(5 * x + z);
-      return [k, k + 6, k + 15];
-    }
-    return [16, 19, 24];
+    if (!m.side) return cabin(q, m);
+    const gutter = Math.sin(190 * q.p.x + 114 * q.p.y) + Math.cos(150 * q.p.z);
+    return [39 + 8 * gutter, 46 + 10 * gutter, 58 + 11 * gutter];
   }
   function cache(m) {
     if (screens[m.i]?.key === m.key) return screens[m.i];
@@ -289,6 +427,8 @@ const Trace = ((Optics) => {
             q.y = p.y + road * d.y;
           }
         }
+        if (!q.open) q.rgb = ownSurface(q, m);
+        else if (q.road === Infinity && q.rail === undefined) q.sky = sky(q.d);
         rays.push(q);
       }
     return (screens[m.i] = { key: m.key, rays, width, height });
@@ -306,7 +446,7 @@ const Trace = ((Optics) => {
         k = 4 * i;
       data[k + 3] = 255;
       if (!q.open) {
-        const rgb = ownSurface(q, m);
+        const rgb = q.rgb;
         data[k] = rgb[0] * scale;
         data[k + 1] = rgb[1] * scale;
         data[k + 2] = rgb[2] * scale;
@@ -385,10 +525,11 @@ const Trace = ((Optics) => {
           blue = 34 * f;
         }
       } else if (q.rail !== undefined) {
-        const lit = q.rail > 0.67 || q.fy % 4 < 0.12;
-        red = lit ? 182 : 50;
-        green = lit ? 167 : 57;
-        blue = lit ? 136 : 69;
+        const lit = q.rail > 0.68 || fract(q.fy / 3.4) < 0.035;
+        const flange = Math.sin(q.rail * 55) * 13 + grain(q.fy * 27, q.rail * 40) * 9;
+        red = (lit ? 172 : 48) + flange;
+        green = (lit ? 166 : 58) + flange;
+        blue = (lit ? 152 : 70) + flange;
       } else if (q.road < Infinity) {
         const x = Math.abs(q.x);
         const paint =
@@ -396,16 +537,17 @@ const Trace = ((Optics) => {
         const E = s.beam && q.y < r.lamps[0].y ? illuminance(r, q.x, q.y, 0, true) : null;
         const light = E && !E.missing ? E.total : 0;
         const y = Math.max(0, q.y);
-        const f = paint ? 142 : x > 5.4 ? 16 : 32 + Math.min(18, y * 0.55);
+        const f = paint
+          ? 148 + 14 * grain(q.x * 30, y * 30)
+          : x > 5.4
+            ? 23 + 15 * noise(q.x, y)
+            : pavement(q.x, q.y, q.road);
         const extra = 20 * Math.log1p(light);
         red = f + extra;
         green = f + 6 + extra * 0.88;
         blue = f + 16 + extra * 0.63;
       } else {
-        const horizon = 1 - clamp(d.z * 5, 0, 1);
-        red = 32 + 114 * horizon;
-        green = 53 + 105 * horizon;
-        blue = 90 + 85 * horizon;
+        [red, green, blue] = q.sky;
       }
       data[k] = red * scale;
       data[k + 1] = green * scale;

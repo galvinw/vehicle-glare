@@ -203,12 +203,32 @@ const Optics = (() => {
     }
     return true;
   }
+  function opening(m, p, d) {
+    if (m.side) return 0;
+    const c = m.car;
+    const sideT = (((d.x > 0 ? 1 : -1) * c.w) / 2 - p.x) / d.x;
+    const y = p.y + sideT * d.y;
+    return y >= c.window ? 0 : (d.x > 0 ? 1 : -1) * (y < 0.25 ? 1 : 2);
+  }
   function clear(m, p, d) {
     const c = m.car;
     if (m.side) {
       return (
         throughWindow(m, p) &&
         m.side * p.x + (Math.min(0, m.side * d.x) * (c.l / 2 - p.y)) / d.y >= c.w / 2
+      );
+    }
+    // At large interior yaw angles the first exit may be side glass.
+    const sideT = (((d.x > 0 ? 1 : -1) * c.w) / 2 - p.x) / d.x;
+    const sideY = p.y + sideT * d.y;
+    if (sideY < c.window) {
+      const sideZ = p.z + sideT * d.z;
+      return (
+        sideY > -c.l * 0.22 &&
+        sideY < c.window - 0.14 &&
+        Math.abs(sideY - 0.25) > 0.065 &&
+        sideZ > c.eye - 0.265 &&
+        sideZ < c.roof - 0.065
       );
     }
     const t = (c.window - p.y) / d.y;
@@ -378,6 +398,7 @@ const Optics = (() => {
     emitters,
     candela,
     mirror,
+    opening,
     ray,
     specular,
     sees,

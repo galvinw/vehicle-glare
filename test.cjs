@@ -254,3 +254,36 @@ test('Setup cues and seated handoff for each vehicle', () => {
     }
   }
 });
+
+test('All 45 endpoint and intermediate views have full image coverage along all four edges', () => {
+  const s = defaults();
+  for (const i of [0, 1, 2])
+    for (const angle of [-25, -12, 0, 12, 25])
+      for (const tilt of [-15, 0, 15]) {
+        Object.assign(s.mirrors[i], { angle, tilt });
+        const r = evaluate(s),
+          m = r.views[i];
+        const { data, width, height } = T.image(s, r, m);
+        const colors = new Set();
+        for (let y = 0; y < height; y++)
+          for (let x = 0; x < width; x++) {
+            const k = 4 * (y * width + x);
+            assert.equal(data[k + 3], 255);
+            assert.ok(data[k] + data[k + 1] + data[k + 2] > 0);
+            if (x === 0 || y === 0 || x === width - 1 || y === height - 1)
+              colors.add((data[k] << 16) + (data[k + 1] << 8) + data[k + 2]);
+          }
+        assert.ok(colors.size > 8, JSON.stringify({ i, angle, tilt, colors: colors.size }));
+      }
+});
+test('At large swivel, an unobstructed interior view through side glass is reciprocal', () => {
+  const s = defaults();
+  s.mirrors[1].angle = 25;
+  const m = mirror(s, 1),
+    q = ray(m, 0, 0);
+  assert.ok(q.open);
+  assert.ok(O.opening(m, q.p, q.d) !== 0);
+  const h = specular(m, add(q.p, q.d, 5));
+  assert.ok(h);
+  close(len(sub(h.p, q.p)), 0);
+});
