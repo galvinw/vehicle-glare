@@ -79,14 +79,6 @@ h1 {
   font-weight: 680;
   letter-spacing: -0.045em;
 }
-.subtitle {
-  color: var(--sub);
-  font-size: 13px;
-  padding-left: 18px;
-  margin-left: 7px;
-  line-height: 22px;
-  border-left: 1px solid #373b41;
-}
 #help {
   margin-left: auto;
   color: #c7cdd6;
@@ -582,9 +574,6 @@ dialog a {
   }
   h1 {
     font-size: 19px;
-  }
-  .subtitle {
-    display: none;
   }
   main {
     display: block;
