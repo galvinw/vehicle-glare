@@ -135,7 +135,9 @@ function render() {
     : 'Outside all mirrors.';
   const note =
     r.lux === null
-      ? 'Outside measured beam angles.'
+      ? r.views.some((m) => m.paths.some((p) => p.unresolved))
+        ? 'A lamp edge is too narrow to resolve.'
+        : 'Outside measured beam angles.'
       : !s.beam
         ? 'Headlights off.'
         : r.lux
@@ -145,15 +147,15 @@ function render() {
   $('#explain').textContent = visibility + ' ' + note;
   let rows = '';
   for (const view of r.views)
-    view.paths.forEach(({ hit, lux, fraction }, j) => {
+    view.paths.forEach(({ hit, lux, fraction, unresolved }, j) => {
       rows +=
         '<tr><td>' +
         names[view.i] +
         ' · ' +
         (j ? 'R' : 'L') +
         '</td><td>' +
-        Number((100 * fraction).toPrecision(3)) +
-        '%</td><td>' +
+        (unresolved ? 'Unknown' : Number((100 * fraction).toPrecision(3)) + '%') +
+        '</td><td>' +
         (hit ? decimal(hit.I) : '—') +
         '</td><td>' +
         decimal(lux) +

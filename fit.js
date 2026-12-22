@@ -122,11 +122,7 @@ const Fit = ((O, T) => {
         const seen = rows.filter((q) => q.rear || q.wing).length;
         const overlap = rows.filter((q) => q.rear && q.wing).length;
         const m = mirror(p, i);
-        let lux = 0;
-        for (const l of lamps) {
-          const path = O.integrate(m, l);
-          lux += path.lux ?? Infinity;
-        }
+        const lux = O.exposure(m, lamps) ?? Infinity;
         const centered = rows.filter(
           (q) => O.sees(m, side * 3.6, q.y, 1) || O.sees(rear, side * 3.6, q.y, 1),
         ).length;

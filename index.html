@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#101317" />
     <title>Mirror Lab · Vehicle glare simulator</title>
     <link rel="icon" href="mark.svg" />
-    <link rel="stylesheet" href="style.css?v=orbit1" />
+    <link rel="stylesheet" href="style.css?v=solver1" />
   </head>
   <body>
     <header>
@@ -146,7 +146,11 @@
           </details>
         </section>
         <section id="mirrorPanel">
-          <h2><i data-icon="mirror"></i>Mirrors</h2>
+          <div id="mirrorHeading">
+            <h2><i data-icon="mirror"></i>Mirrors</h2>
+            <button id="undoSolve" hidden><i data-icon="undo"></i>Undo</button>
+            <button id="optimize" aria-haspopup="dialog"><i data-icon="focus"></i>Optimize</button>
+          </div>
           <div class="segmented" role="group" aria-label="Select mirror">
             <button data-view="0"><b class="dot"></b>Left</button>
             <button data-view="1"><b class="dot"></b>Rearview</button>
@@ -243,6 +247,52 @@
         </section>
       </aside>
     </main>
+    <dialog id="solver" aria-labelledby="solverTitle">
+      <form method="dialog">
+        <button aria-label="Close optimizer"><i data-icon="close"></i></button>
+      </form>
+      <h2 id="solverTitle">Optimize mirrors</h2>
+      <p id="scenario"></p>
+      <div id="searching" role="status">
+        <span>Testing swivel and tilt across all three mirrors…</span>
+        <progress max="100" value="0" aria-label="Search progress"></progress>
+      </div>
+      <div id="solutions" hidden>
+        <div class="scoreRow scoreHead" aria-hidden="true">
+          <span>Goal</span><span>Blind spots</span><span>Rear view</span><span>At eye</span>
+        </div>
+        <div id="scores" role="group" aria-label="Select an angle set to preview"></div>
+        <label id="floorRow"
+          >Low glare keeps at least
+          <select id="retention" aria-label="Minimum share of best rear coverage"></select>
+          <span id="targetValue"></span>
+        </label>
+        <p id="solverNote" role="status"></p>
+        <div id="trialViews" aria-label="Mirror previews"></div>
+        <div id="laneTitle">
+          <strong id="sampleHeight"></strong><span><b></b>Visible</span><span><b></b>Blind</span>
+        </div>
+        <div id="laneGrid"></div>
+        <details id="scoreHelp">
+          <summary>How are these measured?<i data-icon="down"></i></summary>
+          <p>
+            Blind spots count unseen points across three lanes at map height. Each strip runs from nearby
+            on the left to 25 m behind on the right. Gray marks the area reserved for your vehicle. Rear
+            view measures coverage of your lane at 0.75, 1.10 and 1.40 m above the road.
+          </p>
+          <p>
+            Low glare minimizes reflected lux at your eye for the current headlights. It keeps the
+            selected share of the best rear coverage found and cannot increase the current number of
+            blind points. Unknown readings are excluded from this goal.
+          </p>
+          <p id="searchCount"></p>
+        </details>
+        <div id="solveActions">
+          <button id="leaveSolver">Cancel</button>
+          <button id="useSolution">Apply angles</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="guide" aria-labelledby="guideTitle">
       <form method="dialog">
         <button aria-label="Cancel setup"><i data-icon="close"></i></button>
@@ -402,15 +452,17 @@
       >
     </dialog>
     <script src="photometry.js"></script>
-    <script src="model.js"></script>
+    <script src="model.js?v=solver1"></script>
     <script src="trace.js?v=orbit1"></script>
     <script src="art.js"></script>
     <script src="scene.js"></script>
-    <script src="fit.js"></script>
+    <script src="fit.js?v=solver1"></script>
     <script src="vendor/engine.js"></script>
     <script src="vehicles.js?v=orbit1"></script>
     <script src="spatial.js?v=orbit1"></script>
-    <script src="app.js?v=orbit1"></script>
+    <script src="app.js?v=solver1"></script>
     <script src="guide.js"></script>
+    <script src="optimize.js?v=solver1"></script>
+    <script src="solver-ui.js?v=solver1"></script>
   </body>
 </html>

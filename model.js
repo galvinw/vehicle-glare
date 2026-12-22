@@ -362,17 +362,35 @@ const Optics = (() => {
       hit: representative,
     };
   }
+  // A narrow emitter sliver can run between all quadrature centers.
+  // Probe the perimeter before accepting a completely blocked or open result.
+  function crossesEdge(m, l, open) {
+    const check = (u, v) => !!specular(m, V(l.x + u * lampW, l.y, l.z + v * lampH)) !== open;
+    for (const sign of [-0.5, 0.5]) {
+      for (let j = 0; j <= 8; j++) if (check(j / 8 - 0.5, sign)) return true;
+      for (let j = 1; j < 4; j++) if (check(sign, j / 4 - 0.5)) return true;
+    }
+    return false;
+  }
+  function exposure(m, lamps) {
+    m.paths = lamps.map((l) => {
+      const initial = integrate(m, l);
+      if (initial.fraction > 0 && initial.fraction < 1) return integrate(m, l, 48, 24);
+      if (!crossesEdge(m, l, initial.fraction === 1)) return initial;
+      const fine = integrate(m, l, 96, 48);
+      if (fine.hit || !l.beam) return fine;
+      // A perimeter hit without measurable sampled area is unresolved.
+      return { ...fine, lux: null, veil: null, unresolved: true };
+    });
+    m.lux = m.paths.some((p) => p.lux === null) ? null : m.paths.reduce((sum, p) => sum + p.lux, 0);
+    return m.lux;
+  }
   function evaluate(s) {
     const lamps = emitters(s),
       car = vehicles[s.vehicle];
     const views = s.mirrors.map((_, i) => {
       const m = mirror(s, i);
-      m.paths = lamps.map((l) => {
-        const estimate = integrate(m, l);
-        if (estimate.fraction > 0 && estimate.fraction < 1) return integrate(m, l, 48, 24);
-        return estimate;
-      });
-      m.lux = m.paths.some((p) => p.lux === null) ? null : m.paths.reduce((sum, p) => sum + p.lux, 0);
+      exposure(m, lamps);
       m.centered = sees(m, s.offset, s.behind, s.slice);
       return m;
     });
@@ -405,6 +423,7 @@ const Optics = (() => {
     spread,
     scatter,
     integrate,
+    exposure,
     evaluate,
     lampW,
     lampH,

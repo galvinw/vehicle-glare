@@ -383,3 +383,91 @@ test('visible headlight cores and halos respond to the beam and mirror dimming',
     assert.ok(low[i].fringe > off[i].fringe && low[i].fringe > dim[i].fringe);
   }
 });
+
+const Optimizer = require('./optimize.js');
+test('a thin strip of headlight between quadrature centers cannot win as zero exposure', () => {
+  const s = defaults();
+  Object.assign(s.mirrors[1], { angle: 0.8, tilt: 1.3 });
+  const m = mirror(s, 1),
+    l = emitters(s)[0];
+  assert.equal(integrate(m, l).fraction, 0);
+  const ref = integrate(m, l, 256, 128);
+  const r = evaluate(s);
+  assert.ok(r.lux > 0);
+  close(r.lux, ref.lux, 0.005);
+});
+test('angle search evaluates union coverage and preserves all non-angle settings', () => {
+  for (const vehicle of Object.keys(vehicles)) {
+    const s = defaults();
+    s.vehicle = vehicle;
+    s.eyeHeight = vehicles[vehicle].eye;
+    if (vehicle === 'SUV') {
+      s.mirrors[0].radius = 0.85;
+      s.mirrors[1].dim = true;
+      s.eyeX = -0.54;
+      s.beam = 2;
+      s.offset = -2.65;
+      s.behind = 8;
+      s.slice = 1.3;
+    }
+    const before = structuredClone(s);
+    const results = Optimizer.solve(s);
+    assert.deepEqual(s, before);
+    const { current, wide, low, back } = results;
+    const points = Optimizer.targets(s);
+    assert.equal(points.lanes.length, 360);
+    assert.equal(points.rear.length, 330);
+    assert.equal(current.lux, evaluate(s).lux);
+    for (const row of [current, wide, back, ...Object.values(low)]) {
+      if (!row) continue;
+      const trial = Optimizer.apply(s, row);
+      const r = evaluate(trial);
+      assert.equal(row.lux, r.lux);
+      const visible = (p) => r.views.some((m) => O.sees(m, p.x, p.y, p.z));
+      assert.equal(row.missed, points.lanes.filter((p) => !visible(p)).length);
+      assert.equal(row.rear, points.rear.filter(visible).length);
+      assert.ok(wide.missed <= row.missed && back.rear >= row.rear);
+      trial.mirrors.forEach((m, i) => {
+        assert.ok(Math.abs(m.angle) <= 25 && Math.abs(m.tilt) <= 15);
+        assert.equal(m.angle * 10, Math.round(m.angle * 10));
+        assert.equal(m.tilt * 10, Math.round(m.tilt * 10));
+        assert.deepEqual(m, { ...s.mirrors[i], ...row.angles[i] });
+      });
+    }
+    let last = 0;
+    for (const goal of Optimizer.retention) {
+      const row = low[goal];
+      if (!row) {
+        last = Infinity;
+        continue;
+      }
+      assert.ok(row.missed <= current.missed);
+      assert.ok(Number.isFinite(row.lux) && row.lux >= last);
+      assert.ok(row.rear * 100 >= goal * back.rear);
+      if (current.rear * 100 >= goal * back.rear && current.lux !== null)
+        assert.ok(row.lux <= current.lux);
+      last = row.lux;
+    }
+    if (vehicle === 'Sedan') {
+      assert.ok(wide.missed < current.missed && back.rear > current.rear);
+      assert.ok(low[95].lux < current.lux);
+      const t = Optimizer.apply(s, low[95]),
+        r = evaluate(t);
+      if (!r.lux)
+        for (const m of r.views) for (const l of r.lamps) assert.equal(integrate(m, l, 96, 48).lux, 0);
+    }
+  }
+});
+test('unsupported beam angles are never scored as zero in low glare mode', () => {
+  const s = defaults();
+  s.pitch = -8;
+  const result = Optimizer.solve(s);
+  assert.equal(result.current.lux, null);
+  for (const row of Object.values(result.low))
+    if (row) {
+      const trial = evaluate(Optimizer.apply(s, row));
+      assert.ok(Number.isFinite(row.lux));
+      assert.equal(trial.lux, row.lux);
+      if (!row.lux) assert.ok(trial.views.every((m) => m.paths.every((p) => p.fraction === 0)));
+    }
+});

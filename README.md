@@ -18,6 +18,18 @@ The models use the vehicle dimensions, eye position, mirror pivots, lamp coordin
 
 The field boundary connects open cells of a 48 × 24 mirror grid, split by exit window and clipped to the ground or a finite display distance. It shows potential coverage, including space beyond the following car. The three mirror previews use first-hit visibility. The 3D road glow uses ground illuminance from available photometric samples. Use Top to inspect unsupported beam angles and blind spots.
 
+## Optimize mirrors
+
+Select **Optimize** beside **Mirrors**. Click a row to preview all three reflections, check the coverage strips and compare the result against **Current**. **Apply angles** changes only swivel and tilt. **Undo** restores the previous angles. Run the search again after moving either the eye or the following vehicle.
+
+- **Fewest blind spots** maximizes the number of unique visible points across three lanes at the selected map height. A tie favors better rear coverage.
+- **Low glare** minimizes total reflected illuminance at the modeled eye for the current headlight positions and beam settings. It must retain at least the selected fraction of the best sampled rear score (95% by default) without increasing the overall count of blind points from the current settings. Ties favor rear coverage, then fewer blind points. A more demanding rear target can require more light at the eye. The option is unavailable if no tested combination satisfies both constraints with known photometry.
+- **Best rear view** maximizes sampled coverage in the center lane at three heights. A tie favors fewer blind points. Check both side strips because this goal can sacrifice adjacent-lane coverage.
+
+The blind-spot score uses 360 equally weighted points. Five positions span each lane from −1.2 m to +1.2 m relative to its center, at 1 m longitudinal intervals from 0.5 to 24.5 m behind the vehicle center. The middle lane begins at 3.5 m. The rear score uses 330 points in the middle lane, at 4 to 25 m behind, across the same five lateral offsets at heights of 0.75, 1.10 and 1.40 m. Each point counts once if any mirror can see it through the modeled openings. These are potential fields of view. The previews separately trace the actual following vehicle. A sample percentage is neither a continuous area measurement nor a guarantee of detecting a vehicle.
+
+The search runs locally in a worker with an in-page fallback. It starts from the current angles, the parked alignment and a grid spanning ±25° swivel and ±15° tilt. It refines promising settings to 0.1°, removes positions dominated in both coverage and light exposure and compares combinations across the three mirrors. The result is the best found among sampled positions. Small changes to headlight height, spacing or eye position can invalidate a zero reading.
+
 ## Left-seat setup
 
 Open **Left-seat setup** to preview changes before applying them. For a parked car, center the rear window from the normal driving position. Lean toward the left window for the left mirror and toward the center of the car for the right mirror. Use a sliver of your own car at the inside edge as a starting cue. Return to the driving position to check the handoff. Always check blind spots directly before changing lanes. See [NHTSA’s visual guide](https://www.nhtsa.gov/sites/nhtsa.gov/files/blindzoneglaremirrormethod.pdf) and the [Ontario driver handbook](https://www.ontario.ca/document/official-mto-drivers-handbook/getting-ready-drive).
@@ -65,7 +77,7 @@ Each table has 25 rows from −5° to +7° elevation by 0.5°, and 45 horizontal
 
 For each mirror pixel that hits an emitting aperture, the display uses directional candela divided by projected area and multiplied by glass reflectance and window transmission. The visible luminance mask for each lamp drives a soft halo using three Gaussian widths in apparent angle. The exposure, halo widths and color are illustrative. They do not enter the illuminance or contrast calculation. The exterior camera uses a separate lamp marker with extra glow in measured directions.
 
-The orange car has two 160 × 70 mm uniformly emitting apertures spaced 1.38 m apart. Each is in the forward-facing plane of the car. The far-field distribution is divided equally among area samples. This is an assumed near-field representation, since spatially resolved luminance measurements are unavailable. The sample grid is 16 × 8 per lamp per mirror, refined to 48 × 24 for detected partial clipping. Sub-grid clipping may be missed.
+The orange car has two 160 × 70 mm uniformly emitting apertures spaced 1.38 m apart. Each is in the forward-facing plane of the car. The far-field distribution is divided equally among area samples. This is an assumed near-field representation, since spatially resolved luminance measurements are unavailable. The initial grid is 16 × 8 per lamp per mirror, refined to 48 × 24 for detected partial clipping. A perimeter check looks for narrow slivers when the initial grid is entirely open or blocked. Disagreement triggers 96 × 48 sampling. An illuminated perimeter hit with no resolved interior samples is marked unknown. Even this finite grid may miss very small features.
 
 ### Light reaching the eye
 
@@ -98,6 +110,7 @@ Run `node --test test.cjs` with Node 22 or newer. Checks include measured anchor
 
 - **photometry.js** contains numerical median candela samples and angular coordinates.
 - **model.js** solves optical paths, photometry and contrast.
+- **optimize.js**, **solve-worker.js** and **solver-ui.js** search angle sets and compare coverage with eye illuminance.
 - **fit.js** implements parked eye positions, the visual cue and the lane sweep.
 - **trace.js** traces mirror images, map cross sections and incident light.
 - **scene.js**, **art.js** and **app.js** render the scene and connect inputs.
