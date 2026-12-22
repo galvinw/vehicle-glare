@@ -1,13 +1,54 @@
-// Coordinates in metres. +x is to the driver's right, +y toward the rear.
+// SI units. x to driver's right, y rearward, z upward. All vectors in vehicle coordinates.
 const Optics = (() => {
+  const table = typeof module !== 'undefined' ? require('./photometry.js') : Photometry;
   const rad = Math.PI / 180,
-    clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    clamp = (n, l, h) => Math.max(l, Math.min(n, h));
+  const V = (x, y, z) => ({ x, y, z }),
+    add = (a, b, f = 1) => V(a.x + b.x * f, a.y + b.y * f, a.z + b.z * f),
+    sub = (a, b) => add(a, b, -1),
+    dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z,
+    cross = (a, b) => V(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x),
+    len = (a) => Math.sqrt(dot(a, a)),
+    unit = (a) => {
+      const d = len(a);
+      return V(a.x / d, a.y / d, a.z / d);
+    };
+  const up = V(0, 0, 1);
   const vehicles = {
-    Sedan: { w: 1.82, l: 4.68, eye: 1.17, window: 1.57, aperture: 0.76 },
-    SUV: { w: 1.94, l: 4.9, eye: 1.48, window: 1.94, aperture: 0.82 },
-    Pickup: { w: 2.02, l: 5.55, eye: 1.56, window: 1.08, aperture: 0.69 },
+    Sedan: {
+      w: 1.82,
+      l: 4.68,
+      eye: 1.17,
+      window: 1.57,
+      aperture: 0.76,
+      sill: 0.91,
+      roof: 1.42,
+      deck: 0.8,
+    },
+    SUV: {
+      w: 1.94,
+      l: 4.9,
+      eye: 1.48,
+      window: 1.94,
+      aperture: 0.82,
+      sill: 1.02,
+      roof: 1.73,
+      deck: 1.02,
+    },
+    Pickup: {
+      w: 2.02,
+      l: 5.55,
+      eye: 1.56,
+      window: 1.08,
+      aperture: 0.69,
+      sill: 1.14,
+      roof: 1.82,
+      deck: 1.12,
+    },
   };
-  const target = { w: 1.84, l: 4.52 };
+  const target = { w: 1.84, l: 4.52 },
+    lampW = 0.16,
+    lampH = 0.07;
   function defaults() {
     return {
       vehicle: 'Sedan',
@@ -18,115 +59,322 @@ const Optics = (() => {
       aim: 0,
       height: 0.8,
       pitch: 0,
-      mirrors: ['Convex', 'Flat', 'Convex'].map((type) => ({ type, angle: 0, dim: false })),
-      layers: { coverage: true, blind: true, paths: true, distance: true },
+      age: 40,
+      pigment: 0.5,
+      background: 1,
+      eyeHeight: 1.17,
+      eyeX: -0.38,
+      slice: 1.1,
+      glass: 80,
+      outputScale: 100,
+      mirrors: ['Convex', 'Flat', 'Convex'].map((type, i) => ({
+        type,
+        glassWidth: i === 1 ? 255 : 195,
+        glassHeight: i === 1 ? 72 : 125,
+        radius: 1.35,
+        angle: 0,
+        tilt: 0,
+        dim: false,
+        reflectance: 80,
+        night: 4,
+      })),
+      layers: { coverage: true, blind: true, paths: true, distance: true, light: true },
     };
   }
-  function place(s, behind, offset, preferDistance = false) {
-    const v = vehicles[s.vehicle],
-      minD = (v.l + target.l) / 2 + 0.15,
-      minX = (v.w + target.w) / 2 + 0.25;
-    behind = clamp(behind, 0, 25);
-    offset = clamp(offset, -4.35, 4.35);
-    if (behind < minD && Math.abs(offset) < minX) {
-      if (preferDistance && Math.abs(offset) >= 1)
-        offset = (Math.sign(offset) * Math.ceil(minX * 20)) / 20;
-      else behind = Math.ceil(minD * 10) / 10;
+  function place(s, behind, offset) {
+    const v = vehicles[s.vehicle];
+    s.offset = clamp(+offset.toFixed(2), -4.35, 4.35);
+    const min =
+      Math.abs(s.offset) < (v.w + target.w) / 2 + 0.25
+        ? Math.ceil(((v.l + target.l) / 2 + 0.15) * 10) / 10
+        : 0;
+    s.behind = clamp(+behind.toFixed(2), min, 25);
+  }
+  function intensity(beam, h, v) {
+    if (!beam) return 0;
+    const xs = table.horizontal,
+      grid = beam === 1 ? table.low : table.high;
+    if (h < -45 || h > 45 || v < -5 || v > 7) return null;
+    let a = 0,
+      b = xs.length - 1;
+    while (b - a > 1) {
+      const k = (a + b) >> 1;
+      if (h < xs[k]) b = k;
+      else a = k;
     }
-    s.behind = +behind.toFixed(2);
-    s.offset = +offset.toFixed(2);
+    const t = (h - xs[a]) / (xs[b] - xs[a]),
+      y = (v + 5) * 2,
+      j = Math.min(23, Math.floor(y));
+    const row = grid[j],
+      next = grid[j + 1];
+    return ((1 - t) * row[a] + t * row[b]) * (1 - (y - j)) + ((1 - t) * next[a] + t * next[b]) * (y - j);
+  }
+  function emitters(s) {
+    const h = s.aim * rad,
+      v = s.pitch * rad;
+    const axis = V(Math.sin(h) * Math.cos(v), -Math.cos(h) * Math.cos(v), Math.sin(v)),
+      east = V(Math.cos(h), Math.sin(h), 0),
+      vert = cross(axis, east);
+    return [-0.69, 0.69].map((dx) => ({
+      ...V(s.offset + dx, s.behind - target.l / 2, s.height),
+      axis,
+      east,
+      vert,
+      beam: s.beam,
+      gain: s.outputScale / 100,
+    }));
+  }
+  function candela(l, dx, dy, dz) {
+    if (!l.beam) return 0;
+    if (dy >= 0) return 0; // Opaque housing on the back of the emitter
+    const a = l.axis.x * dx + l.axis.y * dy + l.axis.z * dz,
+      b = l.east.x * dx + l.east.y * dy,
+      c = l.vert.x * dx + l.vert.y * dy + l.vert.z * dz;
+    const value = intensity(
+      l.beam,
+      Math.atan2(b, a) / rad,
+      Math.atan2(c, Math.sqrt(a * a + b * b)) / rad,
+    );
+    return value === null ? null : value * l.gain;
   }
   function mirror(s, i) {
-    const v = vehicles[s.vehicle],
+    const car = vehicles[s.vehicle],
       settings = s.mirrors[i],
       side = i - 1;
-    const x = side * (v.w / 2 + 0.13),
-      y = -v.l * (side ? 0.189 : 0.225),
-      z = v.eye + (side ? -0.12 : 0.12);
-    const eye = { x: -v.w * 0.21, y: -0.23, z: v.eye };
-    const d = Math.hypot(x - eye.x, y - eye.y),
-      bearing = Math.atan2(eye.x - x, eye.y - y);
-    // Reflection around the surface normal doubles a horizontal rotation.
-    const axis = (side * 16 + 2 * settings.angle * (side || 1)) * rad;
-    const width = side ? 0.195 : 0.255,
-      height = side ? 0.125 : 0.072;
-    const radius = { Flat: Infinity, Convex: 1.35, 'Wide angle': 0.78 }[settings.type];
-    const curve = (w) => 2 * Math.asin(w / (2 * radius));
-    const half = Math.atan(((width / 2) * Math.cos((axis - bearing) / 2)) / d) + curve(width);
-    const vertical = Math.atan(height / 2 / d) + curve(height);
-    const origin = (dist) => ({ x: x - dist * Math.sin(axis), y: y - dist * Math.cos(axis) });
-    // Effective viewpoint reproduces the angular extent of the aperture at short range.
-    const depth = ((width / 2) * Math.cos((axis - bearing) / 2)) / Math.tan(half);
-    const o = origin(depth);
-    let lo = axis - half,
-      hi = axis + half;
-    if (side === 0) {
-      lo = Math.max(lo, Math.atan2(-v.aperture - o.x, v.window - o.y));
-      hi = Math.min(hi, Math.atan2(v.aperture - o.x, v.window - o.y));
-    } else {
-      // Clip rays on the body side of each wing mirror.
-      const edge = Math.atan2((side * v.w) / 2 - o.x, v.l / 2 - o.y);
-      if (side < 0) hi = Math.min(hi, edge);
-      else lo = Math.max(lo, edge);
-    }
-    return { i, x, y, z, eye, axis, half, lo, hi, vertical, o, depth, ...settings };
+    const center = V(
+      side * (car.w / 2 + 0.13),
+      -car.l * (side ? 0.189 : 0.225),
+      car.eye + (side ? -0.12 : 0.12),
+    );
+    const eye = V(s.eyeX, -0.23, s.eyeHeight);
+    // Keep the mechanical zero fixed when moving the driver.
+    const designEye = V(-0.38, -0.23, car.eye),
+      h = side * 16 * rad,
+      v = -3 * rad;
+    const aim = V(Math.sin(h) * Math.cos(v), Math.cos(h) * Math.cos(v), Math.sin(v));
+    const zero = unit(add(unit(sub(designEye, center)), aim));
+    const yaw = Math.atan2(zero.x, zero.y) + (side || 1) * settings.angle * rad;
+    const pitch = Math.asin(zero.z) + settings.tilt * rad;
+    const n = V(Math.sin(yaw) * Math.cos(pitch), Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch));
+    const u = unit(cross(n, up)),
+      w = cross(u, n);
+    const radius = settings.type === 'Flat' ? Infinity : settings.radius;
+    const m = {
+      ...center,
+      age: s.age,
+      pigment: s.pigment,
+      i,
+      car,
+      eye,
+      n,
+      u,
+      w,
+      radius,
+      center,
+      side,
+      width: settings.glassWidth / 1000,
+      height: settings.glassHeight / 1000,
+      rho: (settings.dim ? settings.night : settings.reflectance) / 100,
+      tau: s.glass / 100,
+      key: [
+        s.vehicle,
+        i,
+        settings.type,
+        settings.glassWidth,
+        settings.glassHeight,
+        settings.radius,
+        settings.angle,
+        settings.tilt,
+        s.eyeX,
+        s.eyeHeight,
+      ].join('/'),
+    };
+    if (isFinite(radius)) m.origin = add(center, n, -radius);
+    return m;
   }
-  function sees(m, x, y) {
-    const a = Math.atan2(x - m.o.x, y - m.o.y);
-    return y >= m.y && a >= m.lo && a <= m.hi;
+  // Intersection with the rectangular side window and the rear aperture / deck.
+  function clear(m, p, d) {
+    const c = m.car;
+    if (m.side) {
+      const t = ((m.side * c.w) / 2 - m.eye.x) / (p.x - m.eye.x);
+      const y = m.eye.y + t * (p.y - m.eye.y),
+        z = m.eye.z + t * (p.z - m.eye.z);
+      if (t < 0 || t > 1 || y < -c.l * 0.22 || y > 0.32 || z < c.eye - 0.33 || z > c.roof) return false;
+      return m.side * p.x + (Math.min(0, m.side * d.x) * (c.l / 2 - p.y)) / d.y >= c.w / 2;
+    }
+    const t = (c.window - p.y) / d.y;
+    return (
+      Math.abs(p.x + t * d.x) <= c.aperture &&
+      p.z + t * d.z >= c.sill &&
+      p.z + t * d.z <= c.roof &&
+      p.z + ((c.l / 2 - p.y) * d.z) / d.y >= c.deck
+    );
+  }
+  // Backward ray from eye via a physical point on a flat or spherical mirror.
+  function ray(m, u, v) {
+    const sag = m.origin ? -(u * u + v * v) / (m.radius + Math.sqrt(m.radius ** 2 - u * u - v * v)) : 0;
+    const p = add(add(add(m.center, m.u, u), m.w, v), m.n, sag);
+    const n = m.origin ? unit(sub(p, m.origin)) : m.n;
+    const e = unit(sub(m.eye, p)),
+      cos = dot(e, n);
+    const d = sub(V(2 * cos * n.x, 2 * cos * n.y, 2 * cos * n.z), e);
+    return { p, d, n, open: cos > 0 && d.y > 0 && clear(m, p, d) };
+  }
+  // The specular point on a convex sphere lies in the plane through its center,
+  // eye and source. Bisect the visible arc where tangential components cancel.
+  function specular(m, source) {
+    let p,
+      n = m.n;
+    const eye = m.eye;
+    if (!m.origin) {
+      const a = dot(sub(eye, m.center), n),
+        b = dot(sub(source, m.center), n);
+      if (!(a > 0 && b > 0)) return null;
+      const virtual = add(eye, n, -2 * a);
+      p = add(virtual, sub(source, virtual), a / (a + b));
+    } else {
+      const A = sub(eye, m.origin),
+        B = sub(source, m.origin),
+        a = len(A),
+        b = len(B),
+        R = m.radius;
+      if (Math.min(a, b) <= R) return null;
+      const x = unit(A),
+        proj = dot(x, B),
+        off = sub(B, V(x.x * proj, x.y * proj, x.z * proj));
+      const distance = len(off),
+        alpha = Math.atan2(distance, proj);
+      let lo = Math.max(0, alpha - Math.acos(R / b)),
+        hi = Math.min(alpha, Math.acos(R / a));
+      if (hi < lo) return null;
+      if (distance < 1e-12) n = x;
+      else {
+        const y = unit(off);
+        for (let j = 0; j < 33; j++) {
+          const t = (lo + hi) * 0.5,
+            k = alpha - t;
+          const left = (a * Math.sin(t)) / Math.sqrt(a * a + R * R - 2 * a * R * Math.cos(t));
+          const right = (b * Math.sin(k)) / Math.sqrt(b * b + R * R - 2 * b * R * Math.cos(k));
+          if (left > right) hi = t;
+          else lo = t;
+        }
+        const t = (lo + hi) * 0.5;
+        n = add(V(x.x * Math.cos(t), x.y * Math.cos(t), x.z * Math.cos(t)), y, Math.sin(t));
+      }
+      if (dot(n, m.n) <= 0) return null;
+      p = add(m.origin, n, R);
+    }
+    const dp = sub(p, m.center),
+      u = dot(dp, m.u),
+      v = dot(dp, m.w);
+    if (Math.abs(u) > m.width / 2 + 1e-9 || Math.abs(v) > m.height / 2 + 1e-9) return null;
+    const e = unit(sub(eye, p)),
+      d = unit(sub(source, p)),
+      cos = dot(e, n);
+    if (cos <= 0 || d.y <= 0 || !clear(m, p, d)) return null;
+    return { p, n, e, d, cos, u, v, de: len(sub(eye, p)), ds: len(sub(source, p)) };
+  }
+  function sees(m, x, y, z) {
+    return !!specular(m, V(x, y, z));
+  }
+  // Differential ray spreading. Principal curvatures of optical path length
+  // for an external specular sphere (R = infinity for a plane).
+  function spread(hit, R) {
+    const { de, ds, cos } = hit,
+      k = 1 / de + 1 / ds,
+      q = (2 * cos) / R;
+    return (cos * cos) / (de * de * ds * ds * (k + q) * (k * cos * cos + q));
+  }
+  // CIE 146 general disability glare equation. Angle in degrees from the forward task.
+  function scatter(angle, age, p) {
+    if (angle <= 0.1 || angle >= 100) return null;
+    return 10 / angle ** 3 + (5 / angle ** 2 + (0.1 * p) / angle) * (1 + (age / 62.5) ** 4) + 0.0025 * p;
+  }
+  function integrate(m, l, nx = 16, nz = 8) {
+    let sum = 0,
+      veil = 0,
+      valid = true,
+      count = 0,
+      unknown = 0,
+      representative = null,
+      nearest = Infinity;
+    // Uniform aperture quadrature. Intensity is cd for the whole lamp.
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const x = ((i + 0.5) / nx - 0.5) * lampW,
+          z = ((j + 0.5) / nz - 0.5) * lampH;
+        const q = V(l.x + x, l.y, l.z + z),
+          hit = specular(m, q);
+        if (!hit) continue;
+        count++;
+        const I = candela(l, -hit.d.x, -hit.d.y, -hit.d.z);
+        const lux = I === null ? null : I * spread(hit, m.radius) * Math.max(0, hit.e.y) * m.rho * m.tau;
+        if (lux === null) unknown++;
+        else {
+          sum += lux;
+          if (lux > 0) {
+            const weight = scatter(Math.acos(clamp(hit.e.y, -1, 1)) / rad, m.age, m.pigment);
+            if (weight === null) valid = false;
+            else veil += lux * weight;
+          }
+        }
+        if (x * x + z * z < nearest) {
+          representative = { ...hit, source: q, I };
+          nearest = x * x + z * z;
+        }
+      }
+    return {
+      lux: unknown ? null : sum / (nx * nz),
+      veil: unknown || !valid ? null : veil / (nx * nz),
+      fraction: count / (nx * nz),
+      hit: representative,
+    };
   }
   function evaluate(s) {
-    const car = vehicles[s.vehicle];
-    const lamps = [-0.69, 0.69].map((dx) => ({ x: s.offset + dx, y: s.behind - target.l / 2 + 0.06 }));
+    const lamps = emitters(s),
+      car = vehicles[s.vehicle];
     const views = s.mirrors.map((_, i) => {
-      const m = mirror(s, i),
-        front = s.behind - target.l / 2;
-      // Test intersection of the mirror wedge and the other vehicle's footprint.
-      let y0 = Math.max(front, m.y),
-        y1 = front + target.l;
-      const left = s.offset - target.w / 2,
-        right = s.offset + target.w / 2;
-      const edge = (y, a) => m.o.x + (y - m.o.y) * Math.tan(a);
-      const overlaps = (y) => edge(y, m.lo) <= right && edge(y, m.hi) >= left;
-      const inside = (x, a) => {
-        const y = m.o.y + (x - m.o.x) / Math.tan(a);
-        return y >= y0 && y <= y1;
-      };
-      m.visible =
-        m.hi > m.lo &&
-        y1 >= y0 &&
-        (overlaps(y0) || overlaps(y1) || [left, right].some((x) => inside(x, m.lo) || inside(x, m.hi)));
-      m.rays = lamps.map((l) => {
-        if (!s.beam || !sees(m, l.x, l.y) || l.y <= m.y) return 0;
-        const range = Math.hypot(l.x - m.x, l.y - m.y);
-        const elevation = Math.atan2(m.z - s.height, range) / rad;
-        const inGlass = Math.atan2(s.height - m.z, range + m.depth) / rad;
-        if (Math.abs(inGlass + 3) > m.vertical / rad) return 0;
-        const az = Math.atan2(m.x - l.x, l.y - m.y) / rad - s.aim;
-        const high = s.beam === 2,
-          dy = elevation - s.pitch;
-        const pattern =
-          Math.exp(-0.5 * (az / (high ? 9 : 12)) ** 2) *
-          (high ? Math.exp(-0.5 * (dy / 4.5) ** 2) : 0.035 + 0.965 / (1 + Math.exp((dy + 0.45) * 2.4)));
-        // Relative exposure units only. No human visual threshold is implied.
-        return ((high ? 3 : 1) * pattern * (m.dim ? 0.05 : 1) * 100) / Math.max(1, range + m.depth) ** 2;
+      const m = mirror(s, i);
+      m.paths = lamps.map((l) => {
+        const estimate = integrate(m, l);
+        if (estimate.fraction > 0 && estimate.fraction < 1) return integrate(m, l, 48, 24);
+        return estimate;
       });
-      m.strength = m.rays.reduce((a, b) => a + b, 0);
+      m.lux = m.paths.some((p) => p.lux === null) ? null : m.paths.reduce((sum, p) => sum + p.lux, 0);
+      m.centered = sees(m, s.offset, s.behind, s.slice);
       return m;
     });
-    const peak = views.reduce((a, b) => (a.strength > b.strength ? a : b));
-    const score = peak.strength;
-    const level = !s.beam
-      ? 'Off'
-      : !score
-        ? 'None'
-        : score < 0.035
-          ? 'Low'
-          : score < 0.45
-            ? 'Moderate'
-            : 'High';
-    return { car, lamps, views, peak, level, score, visible: views.some((m) => m.visible) };
+    const lux = views.some((m) => m.lux === null) ? null : views.reduce((sum, m) => sum + m.lux, 0);
+    const paths = views.flatMap((m) => m.paths);
+    const veil = paths.some((p) => p.veil === null) ? null : paths.reduce((a, p) => a + p.veil, 0);
+    const loss = veil === null ? null : veil / (s.background + veil);
+    return { car, lamps, views, lux, veil, loss };
   }
-  return { defaults, vehicles, target, place, evaluate, sees, rad, clamp };
+  return {
+    rad,
+    clamp,
+    V,
+    add,
+    sub,
+    dot,
+    len,
+    vehicles,
+    target,
+    defaults,
+    place,
+    intensity,
+    emitters,
+    candela,
+    mirror,
+    ray,
+    specular,
+    sees,
+    spread,
+    scatter,
+    integrate,
+    evaluate,
+    lampW,
+    lampH,
+  };
 })();
 if (typeof module !== 'undefined') module.exports = Optics;

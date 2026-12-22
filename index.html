@@ -12,7 +12,7 @@
     <header>
       <img src="mark.svg" width="36" height="36" alt="" />
       <h1>Mirror Lab</h1>
-      <span class="subtitle">Vehicle visibility simulator</span>
+      <span class="subtitle">3D mirror optics</span>
       <button id="help"><i data-icon="help"></i>How it works</button>
       <button id="reset"><i data-icon="undo"></i>Reset</button>
     </header>
@@ -24,16 +24,21 @@
             tabindex="0"
             aria-label="Road from above. Move the orange car by dragging it or using the arrow keys."
           ></canvas>
+          <span id="probe" hidden></span>
           <div id="handle" aria-hidden="true"></div>
           <button id="status" aria-haspopup="dialog">
             <span class="glare-icon"><i data-icon="sun"></i></span>
-            <span><span class="small">Glare potential</span><strong id="level"></strong></span>
-            <span class="meter"><b></b><b></b><b></b><b></b><b></b></span>
+            <span
+              ><span class="small">Reflected at eye</span><strong id="level"></strong
+              ><span id="contrast"></span
+            ></span>
+            <i data-icon="help"></i>
           </button>
           <button id="layerButton" aria-expanded="false" aria-controls="layers">
             <i data-icon="layers"></i>Layers<i data-icon="down"></i>
           </button>
           <div id="layers" hidden>
+            <label><input type="checkbox" data-layer="light" />Illuminance at slice</label>
             <label><input type="checkbox" data-layer="coverage" />Mirror coverage</label>
             <label><input type="checkbox" data-layer="blind" />Blind spots</label>
             <label><input type="checkbox" data-layer="paths" />Headlight paths</label>
@@ -41,7 +46,7 @@
           </div>
           <div id="blindWarning" hidden></div>
           <div class="dragHint"><i data-icon="move"></i>Drag the orange car</div>
-          <div class="direction">Travel direction<i data-icon="arrow"></i></div>
+          <button class="direction" id="sliceLink"></button>
         </div>
         <div id="previews" aria-label="Live mirror views">
           <button data-view="0">
@@ -63,6 +68,44 @@
             <button data-vehicle="SUV">SUV</button>
             <button data-vehicle="Pickup">Pickup</button>
           </div>
+          <details>
+            <summary>Eye position & map height<i data-icon="down"></i></summary>
+            <div class="slider">
+              <label for="eyeHeight">Eye height<output for="eyeHeight"></output></label
+              ><input type="range" id="eyeHeight" min="0.9" max="1.83" step="0.01" />
+            </div>
+            <div class="slider">
+              <label for="eyeX">Eye position across car<output for="eyeX"></output></label
+              ><input type="range" id="eyeX" min="-0.65" max="0.65" step="0.01" />
+            </div>
+            <div class="slider">
+              <label for="slice">Map slice height<output for="slice"></output></label
+              ><input type="range" id="slice" min="0.1" max="2" step="0.05" />
+            </div>
+            <div class="slider">
+              <label for="glass">Window transmittance<output for="glass"></output></label
+              ><input type="range" id="glass" min="1" max="100" step="1" />
+            </div>
+          </details>
+          <details id="observer">
+            <summary>Contrast settings<i data-icon="down"></i></summary>
+            <div class="slider">
+              <label for="background">Background luminance<output for="background"></output></label
+              ><input type="range" id="background" min=".05" max="10" step=".05" />
+            </div>
+            <div class="slider">
+              <label for="age">Reference age<output for="age"></output></label
+              ><input type="range" id="age" min="18" max="85" step="1" />
+            </div>
+            <div class="slider">
+              <label for="pigment">Eye pigmentation factor<output for="pigment"></output></label
+              ><input type="range" id="pigment" min="0" max="1.2" step=".1" />
+              <div class="ends"><span>Dark</span><span>Light</span></div>
+            </div>
+            <p class="source">
+              CIE 146 · Straight-ahead gaze<br />Reference values are adjustable assumptions.
+            </p>
+          </details>
         </section>
         <section id="mirrorPanel">
           <h2><i data-icon="mirror"></i>Mirrors</h2>
@@ -77,7 +120,8 @@
               <select id="type">
                 <option>Flat</option>
                 <option>Convex</option>
-                <option>Wide angle</option></select
+                <option>Wide angle</option>
+                <option>Custom</option></select
               ><i data-icon="down"></i>
             </div>
           </div>
@@ -86,7 +130,35 @@
             <input type="range" id="angle" min="-12" max="12" step=".5" />
             <div class="ends" id="angleEnds"><span>Left</span><span>Right</span></div>
           </div>
+          <div class="slider">
+            <label for="tilt">Mirror tilt<output for="tilt"></output></label
+            ><input type="range" id="tilt" min="-10" max="10" step="0.25" />
+          </div>
           <label class="row">Night dimming<input type="checkbox" role="switch" id="dim" /></label>
+          <details>
+            <summary>Mirror properties<i data-icon="down"></i></summary>
+            <div id="dimensions"></div>
+            <div class="slider">
+              <label for="glassWidth">Glass width<output for="glassWidth"></output></label
+              ><input type="range" id="glassWidth" min="110" max="300" step="1" />
+            </div>
+            <div class="slider">
+              <label for="glassHeight">Glass height<output for="glassHeight"></output></label
+              ><input type="range" id="glassHeight" min="55" max="175" step="1" />
+            </div>
+            <div class="slider">
+              <label for="radius">Curvature radius<output for="radius"></output></label
+              ><input type="range" id="radius" min=".55" max="3" step=".01" />
+            </div>
+            <div class="slider">
+              <label for="reflectance">Day reflectance<output for="reflectance"></output></label
+              ><input type="range" id="reflectance" min="1" max="100" step="1" />
+            </div>
+            <div class="slider">
+              <label for="night">Night reflectance<output for="night"></output></label
+              ><input type="range" id="night" min="1" max="100" step="1" />
+            </div>
+          </details>
         </section>
         <section id="lightPanel">
           <h2><i data-icon="beam"></i>Following vehicle</h2>
@@ -120,6 +192,14 @@
               ><input type="range" id="pitch" min="-8" max="8" step=".25" />
               <div class="ends"><span>Down</span><span>Up</span></div>
             </div>
+            <div class="slider">
+              <label for="outputScale"
+                >Lamp output vs. reference<output for="outputScale"></output></label
+              ><input type="range" id="outputScale" min="1" max="200" step="1" />
+            </div>
+            <p class="source">
+              U.S. halogen median · Model year 2000<br />UMTRI-2001-19 · Tables 6 and 8
+            </p>
           </details>
           <div id="result" role="status"></div>
         </section>
@@ -129,47 +209,71 @@
       <form method="dialog">
         <button aria-label="Close"><i data-icon="close"></i></button>
       </form>
-      <h2 id="infoTitle">How it works</h2>
+      <h2 id="infoTitle">Light at the eye</h2>
       <p id="explain"></p>
+      <div id="audit"></div>
+      <p>
+        Each row shows the visible share of the lamp, the intensity along one visible ray, and the
+        contribution at a forward-facing eye plane. Lux sums both lamps across all three mirrors. A dash
+        means no sampled path. Violet lamps indicate missing intensity data. “Unknown” means an angle is
+        outside the source data.
+      </p>
+      <h3>Forward contrast</h3>
+      <p id="effect"></p>
+      <p>
+        For a driver looking straight ahead, the CIE general disability glare equation estimates the
+        light scattered across the forward view. Adding this luminance to both the object and its
+        background reduces Weber contrast. Change the reference observer and background under Contrast
+        settings.
+      </p>
+      <a
+        href="https://www.cie.co.at/publications/cie-collection-glare-2002"
+        target="_blank"
+        rel="noopener"
+        >CIE 146 disability glare model ↗</a
+      >
       <h3>Explore the road</h3>
       <p>
-        Drag the orange car or focus the road and use the arrow keys. Distance is measured between
-        vehicle centers along the road. To move alongside, shift into the next lane first. The white car
-        faces right on desktop and up on narrow screens.
-      </p>
-      <h3>Read the colors</h3>
-      <p>
-        The three colored fans show horizontal mirror coverage. Red hatching marks places behind the
-        driver outside all three mirrors. The warning appears when the center of the orange car is in a
-        mirror blind spot. An edge may still be visible. You may still see them directly or by turning
-        your head.
+        Drag the orange car or use the arrow keys on the road. Distance runs from center to center along
+        the road. The white car faces right on desktop and up on a phone. Move into another lane before
+        pulling alongside.
       </p>
       <p>
-        Select a mirror preview or a colored tab to adjust it. Angles are relative to a preset. A 1°
-        adjustment turns the reflected view by 2°. The side views start 16° outward and the rearview
-        starts straight back. Curved glass widens the field and makes the image smaller. Gray edges in
-        the preview indicate blocked angles.
-      </p>
-      <h3>Test glare</h3>
-      <p>
-        Gold lines trace modeled headlight reflections to the driver's eye. Compare high and low beams,
-        change headlight aim or height, or dim the selected mirror. The meter uses the strongest mirror,
-        with illustrative levels based on beam direction, distance and reflection. Select the meter for
-        the current reading.
+        Colored areas show where a point at the map slice height can reflect into the eye. The red hatch
+        marks gaps behind the driver. The center warning uses that height. The mirror images trace the
+        entire three-dimensional vehicle. They can show a roof or edge even when the center is hidden.
       </p>
       <p>
-        <strong
-          >This model cannot predict temporary blindness or determine safe driving settings.</strong
-        >
-        The vehicles, lamp patterns, mirror fields, and brightness levels are approximations. The
-        previews illustrate horizontal coverage. They omit detailed bodywork, direct vision, weather, eye
-        adaptation and individual sensitivity.
+        The amber overlay shows direct illuminance on a rear-facing vertical surface at the slice height,
+        on a logarithmic scale. Point at the road for a reading. Violet dots indicate missing angular
+        data. Gold lines show sample rays to the eye. Dashed violet paths lack photometry.
       </p>
-      <a href="https://www.nhtsa.gov/sites/nhtsa.gov/files/811006.pdf" target="_blank" rel="noopener"
-        >NHTSA research on headlamp glare ↗</a
+      <h3>Optics and assumptions</h3>
+      <p>
+        Mirror angle and tilt rotate each surface from a fixed factory-style preset. You can change eye
+        position, mirror reflectance and window transmission. Mirror images sample the glass surface.
+        Their colors illustrate materials and cannot reproduce real brightness.
+      </p>
+      <p>
+        Both lamps use the same median U.S. halogen distribution for model year 2000, interpolated
+        between measured directions from 45° left to 45° right and 5° down to 7° up. This is a reference
+        for comparison. Vehicle dimensions, openings and emitting areas are assumed.
+      </p>
+      <p>
+        <strong>Lux alone cannot predict blindness.</strong> This model excludes eye adaptation over
+        time, individual visual thresholds, direct sight of headlights, weather and multiple reflections.
+      </p>
+      <a href="https://hdl.handle.net/2027.42/49446" target="_blank" rel="noopener"
+        >UMTRI headlamp photometry ↗</a
+      >
+      ·
+      <a href="https://github.com/galvinw/vehicle-glare#physics" target="_blank" rel="noopener"
+        >Equations and limits ↗</a
       >
     </dialog>
+    <script src="photometry.js"></script>
     <script src="model.js"></script>
+    <script src="trace.js"></script>
     <script src="art.js"></script>
     <script src="scene.js"></script>
     <script src="app.js"></script>

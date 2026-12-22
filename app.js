@@ -25,11 +25,20 @@ let s = Optics.defaults(),
 const road = $('#scene'),
   names = ['Left', 'Rearview', 'Right'];
 const selected = () => s.mirrors[s.active];
+const localSettings = ['glassWidth', 'glassHeight', 'radius', 'angle', 'tilt', 'reflectance', 'night'];
+function decimal(v) {
+  return v === null ? 'Unknown' : v === 0 ? '0' : Number(v.toPrecision(3)).toString();
+}
+function lx(v) {
+  return v === null ? 'Unknown' : decimal(v) + ' lx';
+}
 function render() {
   pending = false;
   const r = Optics.evaluate(s),
     m = selected();
   Render.road(road, s, r, drag);
+  current = r;
+  $('#probe').hidden = true;
   const [left, top, width, height] = Render.bounds(s);
   Object.assign($('#handle').style, {
     left: left + 'px',
@@ -40,9 +49,10 @@ function render() {
   $$('#previews button').forEach((el, i) => {
     const view = r.views[i],
       label = el.querySelector('small');
-    Render.preview(el.querySelector('canvas'), s, r, view);
-    label.textContent = view.strength ? 'Glare path' : view.visible ? 'In view' : 'Out of view';
-    label.classList.toggle('lit', view.strength > 0);
+    view.visible = Render.preview(el.querySelector('canvas'), s, r, view);
+    label.textContent =
+      view.lux === null ? 'Unknown' : view.lux ? lx(view.lux) : view.visible ? 'In view' : 'Out of view';
+    label.classList.toggle('lit', view.lux > 0);
   });
   for (const [group, value] of [
     ['vehicle', s.vehicle],
@@ -57,57 +67,94 @@ function render() {
     (el, i) => (el.textContent = (s.active === 1 ? ['Left', 'Right'] : ['Inward', 'Outward'])[i]),
   );
   $$('[data-layer]').forEach((el) => (el.checked = s.layers[el.dataset.layer]));
+  $('#eyeHeight').min = (r.car.eye - 0.25).toFixed(2);
+  $('#eyeHeight').max = (r.car.roof - 0.04).toFixed(2);
+  $('#glassWidth').max = s.active === 1 ? 340 : 235;
+  $('#radius').closest('.slider').hidden = m.type === 'Flat';
   $$('input[type=range]').forEach((el) => {
     const id = el.id,
-      v = id === 'angle' ? m.angle : s[id];
+      v = localSettings.includes(id) ? m[id] : s[id];
     el.value = v;
     el.style.setProperty('--p', (100 * (v - el.min)) / (el.max - el.min) + '%');
     const sign = v > 0 ? '+' : '';
-    const label =
-      id === 'behind'
-        ? v.toFixed(1) + ' m'
-        : id === 'height'
-          ? v.toFixed(2) + ' m'
-          : id === 'offset'
-            ? sign + Number(v.toFixed(2)) + ' m'
-            : sign + v + '°';
+    const label = ['glassWidth', 'glassHeight'].includes(id)
+      ? v + ' mm'
+      : id === 'age'
+        ? v + ' years'
+        : id === 'pigment'
+          ? v.toFixed(1)
+          : id === 'background'
+            ? v.toFixed(2) + ' cd/m²'
+            : ['angle', 'tilt', 'pitch', 'aim'].includes(id)
+              ? sign + v + '°'
+              : ['reflectance', 'night', 'glass', 'outputScale'].includes(id)
+                ? v + '%'
+                : (id === 'offset' || id === 'eyeX' ? sign : '') +
+                  v.toFixed(id === 'behind' ? 1 : 2) +
+                  ' m';
     $('output[for=' + id + ']').textContent = label;
   });
-  const level = r.level;
-  $('#level').textContent = level === 'None' ? 'No path' : level;
-  const [color, n] = {
-    Off: ['#a5afbc', 0],
-    None: ['#70d9c9', 0],
-    Low: ['#70d9c9', 1],
-    Moderate: ['#ffc368', 3],
-    High: ['#ff876f', 5],
-  }[level];
-  $('#status').style.setProperty('--level', color);
-  $$('.meter b').forEach((b, i) => {
-    b.style.height = 8 + 4 * i + 'px';
-    b.classList.toggle('on', i < n);
-  });
+  const active = r.views[s.active];
+  $('#dimensions').textContent =
+    m.glassWidth +
+    ' × ' +
+    m.glassHeight +
+    ' mm · ' +
+    (isFinite(active.radius) ? 'Radius ' + active.radius + ' m' : 'Plane mirror');
+  $('#sliceLink').textContent = 'Map height  ' + s.slice.toFixed(2) + ' m';
+  $('#level').textContent = lx(r.lux);
+  const loss = r.loss === null ? 'Unknown' : (100 * r.loss).toFixed(1) + '%';
+  $('#contrast').textContent = 'Est. contrast loss · ' + loss;
+  $('#effect').textContent =
+    r.loss === null
+      ? 'Unknown because an input falls outside the model range.'
+      : 'Estimated veiling luminance is ' +
+        decimal(r.veil) +
+        ' cd/m². With a ' +
+        s.background.toFixed(2) +
+        ' cd/m² background, estimated contrast loss is ' +
+        loss +
+        ' (age ' +
+        s.age +
+        ', pigmentation factor ' +
+        s.pigment +
+        ').';
+  $('#status').style.setProperty('--level', r.lux === null ? '#e8b7ff' : r.lux ? '#ffcf7c' : '#57e2cf');
   const seen = r.views.filter((v) => v.visible).map((v) => names[v.i].toLowerCase());
-  const centered = r.views.some((v) => Optics.sees(v, s.offset, s.behind));
+  const centered = r.views.some((v) => v.centered);
   $('#blindWarning').hidden = centered;
-  $('#blindWarning').textContent = seen.length
-    ? 'Center in blind spot · Edge visible'
-    : 'In mirror blind spot';
-  const visibility = seen.length
-    ? (centered ? 'Visible in the ' : 'Partly visible in the ') +
-      seen.join(' and ') +
-      (seen.length > 1 ? ' mirrors.' : ' mirror.')
-    : 'Outside all three mirror views.';
-  const glare = !s.beam
-    ? 'Headlights are off.'
-    : r.score
-      ? level +
-        ' glare potential' +
-        (seen.length > 1 ? ' in the ' + names[r.peak.i].toLowerCase() + ' mirror' : '') +
-        '.'
-      : 'No reflected headlight path reaches the eye in this model.';
-  $('#result').textContent = visibility + ' ' + glare + ' Actual vision loss cannot be predicted.';
-  $('#explain').textContent = visibility + ' ' + glare;
+  $('#blindWarning').textContent = seen.length ? 'Center hidden · Part visible' : 'In mirror blind spot';
+  const visibility = seen.length ? 'Seen in ' + seen.join(' and ') + '.' : 'Outside all mirrors.';
+  const note =
+    r.lux === null
+      ? 'Outside measured beam angles.'
+      : !s.beam
+        ? 'Headlights off.'
+        : r.lux
+          ? 'Reflected illuminance is ' + lx(r.lux) + '.'
+          : 'No reflected light at the eye.';
+  $('#result').textContent = visibility + ' ' + note + ' Lux alone cannot predict vision loss.';
+  $('#explain').textContent = visibility + ' ' + note;
+  let rows = '';
+  for (const view of r.views)
+    view.paths.forEach(({ hit, lux, fraction }, j) => {
+      rows +=
+        '<tr><td>' +
+        names[view.i] +
+        ' · ' +
+        (j ? 'R' : 'L') +
+        '</td><td>' +
+        Number((100 * fraction).toPrecision(3)) +
+        '%</td><td>' +
+        (hit ? decimal(hit.I) : '—') +
+        '</td><td>' +
+        decimal(lux) +
+        '</td></tr>';
+    });
+  $('#audit').innerHTML =
+    '<table><thead><tr><th>Mirror · lamp</th><th>Visible</th><th>cd</th><th>lx</th></tr></thead><tbody>' +
+    rows +
+    '</tbody></table>';
 }
 function update() {
   if (!pending) {
@@ -119,6 +166,7 @@ $$('[data-vehicle]').forEach((b) => {
   b.insertAdjacentHTML('afterbegin', Art.profile(b.dataset.vehicle));
   b.onclick = () => {
     s.vehicle = b.dataset.vehicle;
+    s.eyeHeight = Optics.vehicles[s.vehicle].eye;
     Optics.place(s, s.behind, s.offset);
     update();
   };
@@ -150,16 +198,20 @@ $('#dim').onchange = (e) => {
 };
 $('#type').onchange = (e) => {
   selected().type = e.target.value;
+  if (selected().type === 'Convex') selected().radius = 1.35;
+  if (selected().type === 'Wide angle') selected().radius = 0.78;
   update();
 };
 $$('input[type=range]').forEach(
   (el) =>
     (el.oninput = () => {
       const v = +el.value;
-      if (el.id === 'angle') selected().angle = v;
+      if (localSettings.includes(el.id)) selected()[el.id] = v;
       else if (el.id === 'behind') Optics.place(s, v, s.offset, true);
       else if (el.id === 'offset') Optics.place(s, s.behind, v);
       else s[el.id] = v;
+      if (el.id === 'radius')
+        selected().type = v === 1.35 ? 'Convex' : v === 0.78 ? 'Wide angle' : 'Custom';
       update();
     }),
 );
@@ -179,7 +231,7 @@ document.addEventListener('keydown', (e) => {
 });
 $('#reset').onclick = () => {
   s = Optics.defaults();
-  $('#aimPanel').open = false;
+  $$('details').forEach((el) => (el.open = false));
   layers(false);
   $('aside').scrollTop = 0;
   update();
@@ -194,7 +246,8 @@ $('#info').onclick = (e) => {
 function inside(e, r) {
   return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
 }
-let drag = null;
+let drag = null,
+  current = null;
 function onCar(p) {
   return (
     Math.abs(s.behind - p.behind) < 2.45 && Math.abs(s.offset - p.offset) < Math.max(1.13, 22 / p.u)
@@ -219,9 +272,30 @@ road.onpointerdown = (e) => {
   road.style.cursor = 'grabbing';
 };
 $('#handle').onpointerdown = road.onpointerdown;
+function probe(p, e) {
+  const box = $('#probe');
+  box.hidden = true;
+  if (
+    !s.beam ||
+    !s.layers.light ||
+    e.pointerType === 'touch' ||
+    Math.abs(p.offset) > 5.4 ||
+    p.behind >= current.lamps[0].y ||
+    onCar(p)
+  )
+    return;
+  if (Math.abs(p.offset) < current.car.w / 2 && Math.abs(p.behind) < current.car.l / 2) return;
+  const { total, missing } = Trace.illuminance(current, p.offset, p.behind, s.slice, false);
+  box.textContent = missing ? 'Outside data range' : lx(total) + ' · Direct';
+  box.hidden = false;
+  box.style.left = Math.max(0, Math.min(e.offsetX + 12, road.clientWidth - box.offsetWidth - 6)) + 'px';
+  box.style.top = Math.max(6, e.offsetY - 36) + 'px';
+}
+road.onpointerleave = () => ($('#probe').hidden = true);
 road.onpointermove = (e) => {
   const p = Render.position(road, e);
   if (!drag) {
+    probe(p, e);
     road.style.cursor = onCar(p) ? 'grab' : 'default';
     return;
   }
@@ -252,8 +326,15 @@ road.onkeydown = (e) => {
   Optics.place(s, Math.round((s.behind + d * inc) * 10) / 10, s.offset + x * inc);
   update();
 };
-$('#aimPanel').ontoggle = () => {
-  if ($('#aimPanel').open && innerWidth > 900) $('aside').scrollTop = $('aside').scrollHeight;
+$$('details').forEach(
+  (el) =>
+    (el.ontoggle = () => {
+      if (el.open) el.scrollIntoView({ block: 'nearest' });
+    }),
+);
+$('#sliceLink').onclick = () => {
+  $('#slice').closest('details').open = true;
+  $('#slice').focus();
 };
 new ResizeObserver(update).observe($('#visual'));
 new ResizeObserver(update).observe($('#road'));

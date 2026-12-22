@@ -765,3 +765,141 @@ dialog a {
     scroll-padding-top: calc(50svh + 72px);
   }
 }
+#info {
+  width: min(580px, 94vw);
+}
+#audit table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: right;
+  font-size: 13px;
+}
+#audit th {
+  font-weight: 500;
+  color: #a1aab6;
+}
+#audit th,
+#audit td {
+  padding: 6px 3px;
+  border-bottom: 1px solid #363c44;
+}
+#audit :is(th, td):first-child {
+  text-align: left;
+}
+#dimensions,
+.source {
+  font-size: 12px;
+  color: #b8c8d9;
+  margin: 10px 0 0;
+}
+#sliceLink {
+  pointer-events: auto;
+  display: flex;
+  padding: 6px 9px;
+  border: 1px solid #454b56;
+  background: #15191f;
+  bottom: 12px;
+}
+#status > i {
+  color: #adb6c2;
+}
+#status {
+  gap: 10px;
+}
+#previews {
+  grid-template-columns: 1fr 1.85fr 1fr;
+}
+#previews canvas {
+  height: auto;
+  aspect-ratio: 1.56;
+  image-rendering: auto;
+}
+#previews [data-view='1'] canvas {
+  aspect-ratio: 2.886;
+}
+#previews button {
+  align-self: start;
+}
+#previews button > span {
+  flex-wrap: wrap;
+}
+@media (min-width: 901px) and (min-aspect-ratio: 1.8) {
+  #previews {
+    padding-inline: max(24px, 6vw);
+  }
+}
+@media (max-width: 640px) {
+  #sliceLink {
+    right: 6px;
+    bottom: 6px;
+    font-size: 10px;
+  }
+  #status > i,
+  #road:has(#blindWarning:not([hidden])) #sliceLink {
+    display: none;
+  }
+  #previews {
+    grid-template-columns: 1fr 1.5fr 1fr;
+  }
+  #previews [data-view='1'] canvas {
+    aspect-ratio: 2.34;
+  }
+  #audit table {
+    font-size: 10px;
+  }
+}
+#contrast {
+  display: block;
+  font-size: 11px;
+  color: #c6d0dc;
+  line-height: 1.4;
+  margin-top: 2px;
+}
+#effect {
+  color: var(--mint);
+}
+aside section {
+  gap: clamp(10px, 1.45vh, 18px);
+  padding-block: clamp(14px, 1.9vh, 23px);
+}
+#status {
+  padding: 9px 12px;
+}
+@media (max-width: 640px) {
+  #status {
+    padding: 6px 8px;
+  }
+  #contrast {
+    font-size: 9px;
+  }
+  .glare-icon {
+    display: none;
+  }
+}
+#probe {
+  position: absolute;
+  pointer-events: none;
+  color: #fbeac5;
+  border: 1px solid #584c38;
+  background: #211f1bfa;
+  border-radius: 6px;
+  padding: 5px 9px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+#previews canvas {
+  object-fit: contain;
+  background: #080b10;
+}
+@media (min-width: 901px) and (min-aspect-ratio: 2) {
+  #previews {
+    grid-template-columns: 1fr 2.2fr 1fr;
+    max-width: 110vh;
+    justify-self: center;
+    width: 100%;
+    padding-inline: 20px;
+  }
+  #previews [data-view='1'] canvas {
+    aspect-ratio: 3.43;
+  }
+}

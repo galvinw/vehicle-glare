@@ -1,86 +1,212 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { evaluate, defaults, place, sees, vehicles, rad, target } = require('./model.js');
-
-test('Centered follower reflects only through the interior mirror', () => {
+const O = require('./model.js');
+const T = require('./trace.js');
+const {
+  defaults,
+  evaluate,
+  mirror,
+  specular,
+  ray,
+  sub,
+  add,
+  dot,
+  len,
+  spread,
+  integrate,
+  emitters,
+  place,
+  vehicles,
+  target,
+  intensity,
+} = O;
+function close(a, b, tolerance = 1e-8) {
+  assert.ok(Math.abs(a - b) <= tolerance, JSON.stringify({ a, b, tolerance }));
+}
+test('Measured grid, endpoints, interpolation, out-of-domain and beam off', () => {
+  assert.equal(intensity(1, 0, 0), 2386);
+  assert.equal(intensity(2, 0, 0), 37005);
+  assert.equal(intensity(2, -45, 7), 102);
+  assert.equal(intensity(1, 45, -5), 3);
+  close(
+    intensity(2, 0.25, 0.25),
+    [0, 0.5].flatMap((h) => [0, 0.5].map((v) => intensity(2, h, v))).reduce((a, b) => a + b) / 4,
+  );
+  assert.equal(intensity(1, 45.01, 0), null);
+  assert.equal(intensity(1, 0, 7.01), null);
+  assert.equal(intensity(0, 90, 12), 0);
+  const s = defaults();
+  s.pitch = -8;
+  const r = evaluate(s);
+  assert.equal(r.lux, null);
+  assert.equal(r.loss, null);
+  s.beam = 0;
+  assert.equal(evaluate(s).lux, 0);
+});
+test('A plane mirror agrees with a virtual image and the photometric distance law', () => {
+  const s = defaults(),
+    m = mirror(s, 1),
+    source = emitters(s)[0],
+    p = specular(m, source);
+  const virtualSource = add(source, m.n, -2 * dot(sub(source, m.center), m.n));
+  const d = len(sub(virtualSource, m.eye));
+  close(p.ds + p.de, d);
+  close(spread(p, Infinity), 1 / d ** 2);
+  const I = O.candela(source, -p.d.x, -p.d.y, -p.d.z);
+  close(integrate(m, source, 1, 1).lux, (I * p.e.y * m.tau * m.rho) / (d * d));
+});
+test('Curved and plane mirror spreading agrees with the solid angle of displaced source samples', () => {
+  // Independent finite difference of the directions at the eye per square metre at the source.
+  for (const i of [0, 1, 2])
+    for (const type of ['Flat', 'Convex', 'Wide angle']) {
+      const s = defaults();
+      s.mirrors[i].type = type;
+      s.mirrors[i].radius = type === 'Wide angle' ? 0.78 : 1.35;
+      const m = mirror(s, i),
+        q = ray(m, 0.017, 0.004);
+      assert.ok(q.open);
+      const l = add(q.p, q.d, 9),
+        hit = specular(m, l),
+        eps = 0.0002;
+      const derivative = (key) => {
+        const a = specular(m, { ...l, [key]: l[key] + eps }),
+          b = specular(m, { ...l, [key]: l[key] - eps });
+        const d = sub(a.e, b.e);
+        return O.V(d.x / (2 * eps), d.y / (2 * eps), d.z / (2 * eps));
+      };
+      const a = derivative('x'),
+        b = derivative('z');
+      const jacobian = Math.sqrt(dot(a, a) * dot(b, b) - dot(a, b) ** 2);
+      close(jacobian / hit.d.y, spread(hit, m.radius), spread(hit, m.radius) * 0.0001);
+    }
+});
+test('Finite mirror edges and vehicle occlusion reject real paths', () => {
+  let s = defaults(),
+    l = emitters(s)[0];
+  const m = mirror(s, 1);
+  assert.ok(specular(m, l));
+  assert.equal(specular({ ...m, width: 0.004 }, l), null);
+  assert.equal(specular({ ...m, car: { ...m.car, sill: 1.4 } }, l), null);
+  assert.equal(specular({ ...m, car: { ...m.car, deck: 1.4 } }, l), null);
+  s.mirrors[1].tilt = 8;
+  assert.equal(evaluate(s).lux, 0);
+  s.mirrors[1].tilt = 0;
+  s.eyeHeight += 0.16;
+  assert.equal(evaluate(s).lux, 0);
+});
+test('Additive illuminance, source scaling, geometry, day and night reflectance and transmission', () => {
+  const s = defaults(),
+    r = evaluate(s),
+    m = r.views[1];
+  close(r.lux, m.paths[0].lux + m.paths[1].lux);
+  close(r.lux, 2.06456, 0.00001);
+  s.glass = 40;
+  close(evaluate(s).lux, r.lux / 2);
+  s.outputScale = 200;
+  close(evaluate(s).lux, r.lux);
+  s.mirrors[1].dim = true;
+  close(evaluate(s).lux, r.lux * 0.05);
+  s.beam = 2;
+  assert.ok(evaluate(s).lux > r.lux * 0.05);
+  s.beam = 0;
+  const off = evaluate(s);
+  assert.equal(off.lux, 0);
+  assert.equal(off.loss, 0);
+  assert.ok(T.image(s, off, off.views[1]).visible);
+});
+test('CIE general disability glare domain and contrast conversion', () => {
+  close(O.scatter(10, 62.5, 1), 0.01 + (0.05 + 0.01) * 2 + 0.0025);
+  assert.equal(O.scatter(0.1, 40, 0.5), null);
+  assert.equal(O.scatter(100, 40, 0.5), null);
   const s = defaults(),
     r = evaluate(s);
-  assert.deepEqual(
-    r.views.map((m) => m.visible),
-    [false, true, false],
-  );
-  assert.equal(r.level, 'Moderate');
-  assert.ok(r.views[1].rays.every((x) => x > 0));
-  s.beam = 0;
-  assert.equal(evaluate(s).score, 0);
-  assert.ok(evaluate(s).views[1].visible);
+  close(1 - r.loss, s.background / (s.background + r.veil));
+  s.age = 70;
+  assert.ok(evaluate(s).loss > r.loss);
+  s.age = 40;
+  s.background = 3;
+  assert.ok(evaluate(s).loss < r.loss);
+  close(evaluate(s).lux, r.lux);
 });
-test('Changing beam, dimming, distance and aim affects exposure', () => {
-  const s = defaults(),
-    low = evaluate(s).score;
-  s.beam = 2;
-  const high = evaluate(s).score;
-  assert.ok(high > low);
-  s.mirrors[1].dim = true;
-  assert.ok(Math.abs(evaluate(s).score / high - 0.05) < 1e-8);
-  s.mirrors[1].dim = false;
-  s.aim = 30;
-  assert.ok(evaluate(s).score < high * 0.02);
-  s.aim = 0;
-  s.behind = 20;
-  assert.ok(evaluate(s).score < high);
-  s.pitch = 3;
-  assert.ok(evaluate(s).score > 0);
-});
-test('Moving between lanes transfers the reflected light and mirror adjustments are independent', () => {
+test('Full-aperture quadrature converges for both beams', () => {
   const s = defaults();
-  for (const side of [-1, 1]) {
-    place(s, 10, 3.6 * side);
-    const r = evaluate(s);
-    assert.equal(r.peak.i, 1 + side);
-    assert.ok(r.score > 0);
+  for (const beam of [1, 2]) {
+    s.beam = beam;
+    for (const l of emitters(s)) {
+      const m = mirror(s, 1),
+        reference = integrate(m, l, 96, 48);
+      assert.equal(reference.fraction, 1);
+      close(integrate(m, l).lux / reference.lux, 1, 0.0003);
+    }
   }
-  s.mirrors[2].angle = 12;
-  assert.equal(evaluate(s).score, 0);
-  assert.ok(Math.abs(evaluate(s).views[2].axis / rad - 40) < 1e-9);
-  assert.equal(evaluate(s).views[1].axis, 0);
 });
-test('Curvature increases coverage, a close adjacent center can be missed', () => {
+test('Mirror panel and map react to deflection, offset and driver height', () => {
   const s = defaults();
-  const widths = ['Flat', 'Convex', 'Wide angle'].map((type) => {
-    s.mirrors[0].type = type;
-    const m = evaluate(s).views[0];
-    return m.hi - m.lo;
-  });
-  assert.ok(widths[0] < widths[1] && widths[1] < widths[2]);
-  place(s, 1, 3.6);
-  assert.ok(!evaluate(s).views.some((m) => sees(m, 3.6, 1)));
-  s.mirrors[2].angle = 12;
-  s.mirrors[2].type = 'Wide angle';
-  assert.ok(sees(evaluate(s).views[2], 3.6, 1));
+  s.offset = -3.6;
+  let r = evaluate(s);
+  assert.ok(r.views[0].lux > 0);
+  assert.ok(r.views[0].centered);
+  assert.ok(T.image(s, r, r.views[0]).visible);
+  assert.ok(!T.image(s, r, r.views[2]).visible);
+  s.mirrors[0].angle = 12;
+  r = evaluate(s);
+  assert.equal(r.views[0].lux, 0);
+  assert.equal(T.image(s, r, r.views[0]).visible, false);
 });
-test('Every reflection has a visible lamp and a visible vehicle across geometry presets', () => {
-  const s = defaults();
+test('2,205 configurations: reciprocal paths, aperture, finite values and body clearance', () => {
+  let samples = 0;
   for (const [vehicle, v] of Object.entries(vehicles)) {
+    const s = defaults();
     s.vehicle = vehicle;
+    s.eyeHeight = v.eye;
     for (const angle of [-12, -6, 0, 6, 12])
       for (const type of ['Flat', 'Convex', 'Wide angle']) {
-        s.mirrors.forEach((m) => Object.assign(m, { angle, type }));
+        s.mirrors.forEach((m) =>
+          Object.assign(m, { angle, type, radius: type === 'Wide angle' ? 0.78 : 1.35 }),
+        );
         for (const x of [-4.35, -3.6, -2, 0, 2, 3.6, 4.35])
           for (const y of [0, 1, 4.6, 6, 10, 18, 25]) {
             place(s, y, x);
             assert.ok(s.behind >= (v.l + target.l) / 2 || Math.abs(s.offset) >= (v.w + target.w) / 2);
             const r = evaluate(s);
-            for (const m of r.views) {
-              assert.ok(Number.isFinite(m.strength));
-              m.rays.forEach((a, i) => {
-                if (a > 0) {
-                  assert.ok(m.visible);
-                  assert.ok(sees(m, r.lamps[i].x, r.lamps[i].y));
-                }
-              });
-            }
+            assert.ok(r.lux === null || (Number.isFinite(r.lux) && r.lux >= 0));
+            for (const m of r.views)
+              for (const { hit } of m.paths) {
+                if (!hit) continue;
+                samples++;
+                const q = ray(m, hit.u, hit.v);
+                assert.ok(q.open);
+                close(len(sub(q.p, hit.p)), 0);
+                close(len(sub(q.d, hit.d)), 0);
+                close(dot(hit.e, hit.n), dot(hit.d, hit.n));
+              }
           }
       }
   }
+  assert.ok(samples > 100);
+});
+test('Plan sections agree with point solutions away from grazing boundaries', () => {
+  let bad = 0,
+    total = 0;
+  for (const angle of [0, -6, 6, 12])
+    for (const z of [0.8, 1.1, 1.4])
+      for (const type of ['Flat', 'Convex', 'Wide angle']) {
+        const s = defaults();
+        s.mirrors.forEach((m) =>
+          Object.assign(m, { angle, type, radius: type === 'Wide angle' ? 0.78 : 1.35 }),
+        );
+        for (const m of evaluate(s).views) {
+          const section = T.section(m, z, 25);
+          for (let y = 1; y <= 24; y++)
+            for (let x = -4.25; x <= 4.25; x += 0.25) {
+              const inBand = section.some((arr) => arr.some((p) => p.y === y && p.lo < x && x < p.hi));
+              const seen = O.sees(m, x, y, z);
+              total++;
+              if (seen !== inBand) bad++;
+            }
+        }
+      }
+  console.log('Section disagreements', bad, 'of', total);
+  assert.equal(total, 90720);
+  assert.equal(bad, 0);
 });

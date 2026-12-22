@@ -2,35 +2,77 @@
 
 [Open the simulator](https://galvinw.github.io/vehicle-glare/)
 
-Explore how mirror settings change rear visibility and whether light from a following vehicle can reflect toward the driver's eye. This is an educational model with illustrative dimensions and light levels. It cannot predict temporary blindness, certify vehicle designs or establish safe mirror settings.
+Explore which parts of a following vehicle reach a driver's eye through three mirrors. Compare the reflected headlamp illuminance in lux with the estimated loss of forward contrast. Click **Reflected at eye** to inspect the contributions from each lamp and mirror.
 
-## Three experiments
+**This is a numerical model for comparisons.** It has not been calibrated against a particular vehicle, headlamp or driver. It cannot determine whether someone will be blinded or certify that a driving setup is safe.
 
-1. Start with the orange car 10 m behind the sedan. Compare low and high beams. Turn on night dimming for the rearview mirror and watch the glare indicator and preview.
-2. Drag the orange car one lane to the right and then alongside. Red hatching marks areas behind the driver outside all three mirrors. A warning appears when the orange car's center is outside all views, even if its edge is still visible. Compare flat and wide-angle glass on the right.
-3. Move the orange car back 10 m and leave it one lane to the right. Select high beams and try aiming the lights left toward the white car in Headlight settings. Change lamp height and compare the sedan and pickup.
+## Try these experiments
 
-Use the arrow keys with focus on the road or use the position sliders. Distance is longitudinal center-to-center spacing. Positive lateral offset is to the driver's right. The white car faces right on a wide screen and up on a phone. Reset restores the initial scene.
+1. Start with the sedan at 10 m center-to-center spacing. Compare both beams, then enable night dimming on the rearview mirror. Dimming changes the reflected light without changing the geometry.
+2. Drag the orange car into the next lane and pull alongside. Change the height of the map section. An edge or roof may still appear even when the point over the car's center is hidden.
+3. Adjust the driver eye position. The mirrors stay fixed until you rotate them. Select **Mirror properties** to change the glass dimensions, curvature or reflectance.
+4. Set a darker forward background under **Contrast settings**. The same reflected illuminance then reduces contrast by a larger fraction.
 
-## What the model calculates
+The arrow keys move the orange car with the road focused. Positive lateral offset is to the driver's right. The white car faces right on wide screens and up on phones. Distance measures longitudinal center-to-center spacing, with a collision clearance. Reset restores all inputs.
 
-- The plan uses a 3.6 m lane width, a fixed left-hand driver position and an illustrative set of vehicle dimensions in metres. The road automatically rescales to show both vehicles. Positions are constrained to avoid overlap.
-- Each mirror has a horizontal field determined by the eye-to-mirror distance, apparent mirror width and a curvature term. A 1° change in mirror angle steers the central reflected ray by 2°. The default side views point 16° outward. Flat, convex and wide-angle glass use radii of infinity, 1.35 m and 0.78 m. An effective viewpoint approximates the aperture at close range. The body and rear window constrain the horizontal field.
-- Mirror coverage tests the orange car's rectangular footprint. The three preview images are illustrations of the horizontal views with a compressed vertical scale. The background is decorative. The previews and the plan are not calibrated images. Direct vision and head movement are excluded.
-- Each lamp is tested against each mirror's horizontal field and approximate vertical field, centered 3° below horizontal. A gold path represents a possible reflection and connects to the mirror center schematically. The model uses a smooth angular beam profile, a relative high-beam multiplier of 3, inverse-square falloff and an optional dimming factor of 0.05. The screen glow is illustrative. No measured photometry is used.
-- The meter takes the strongest of the three mirror totals. The breakpoints at 0.035 and 0.45 in arbitrary units are display choices. They have no clinical or regulatory meaning. “No path” only means neither lamp reached the modeled eye through the three mirrors. Road slope, diffuse scatter, actual beam cutoffs, seat and pillar occlusion, ambient light, adaptation and individual vision are outside the model.
+## Physics
 
-[OpenStax on reflection](https://openstax.org/books/physics/pages/16-1-reflection) explains the optical principle. [NHTSA's headlamp research summary](https://www.nhtsa.gov/sites/nhtsa.gov/files/811006.pdf) discusses the distinction between discomfort and disability glare and the effects of lamp height and intensity. [University of Michigan research on variable-reflectance mirrors](https://deepblue.lib.umich.edu/handle/2027.42/1048) provides background on dimming. These sources do not validate the simulator's numerical presets.
+Distances are in metres. The axes are right, rearward and up. The vehicle pose and light inputs describe a static scene. Numerical values come from the optical model. Screen colors and the plan-view sprites are illustrations.
 
-## Local use
+### Mirror and vehicle geometry
 
-Open index.html in a browser, or serve the repository root with `python3 -m http.server 8000`. There is no build step, server application, tracking or remote runtime dependency. GitHub Pages serves the root of the main branch.
+Each mirror is a finite rectangular aperture cut into a plane or convex sphere. The default side and rear apertures are 195 × 125 mm and 255 × 72 mm. Convex and wide-angle presets start at radii of 1.35 m and 0.78 m. The neutral normal bisects the directions from the glass center to a reference eye and to the target direction (16° outward for the sides, straight rearward inside, 3° down). Yaw and tilt rotate the actual normal. Changing eye position leaves the glass fixed.
 
-Run `node --test test.cjs` with Node 22 or newer for the optical and geometry checks. The tests check model behavior, not accuracy against measured vehicles.
+For each mirror point P with unit surface normal n, let e point from P to the eye. The reflected unit direction toward the scene is
 
-- **model.js** contains the geometry, visibility and relative light calculations.
-- **art.js** draws the vehicles and supplies drawing helpers.
-- **scene.js** renders the road and three schematic perspective views.
-- **app.js** connects the controls and handles pointer and keyboard input.
+    d = 2 (e · n) n − e
 
-Inter is bundled locally under the SIL Open Font License. See [Inter-LICENSE.txt](Inter-LICENSE.txt).
+The [specular reflection law](https://pbr-book.org/3ed-2018/Reflection_Models/Specular_Reflection_and_Transmission) drives both the map and the mirror previews. The previews trace rays from the eye through the aperture into a simplified solid car, emitting rectangles, roadway and guardrails. They display the surface coordinates of the glass, with illustrative material colors. Black regions show blocked rays or space outside the displayed aperture.
+
+The plan shows the empty-road visibility of points at a selected height. The target is overlaid for comparison. The program cuts the reflected rays at longitudinal stations 0.10 m apart and refines the horizontal boundaries with the inverse optical solution. Red hatching means a point is outside all three mirror fields behind the eye. The car center warning uses an independent point test. Neither tests direct sight or a head turn. Extremely narrow or disconnected sections, grazing intersections and subpixel fragments may be missed by sampling.
+
+The reflected light calculation uses the reverse problem. For a plane, the virtual eye and emitter determine the specular point. For a sphere, the solver bisects the visible arc in the plane of the eye, sphere center and source until the tangential components cancel. Rays outside the glass or blocked by the side window, body, rear aperture or deck are rejected. The geometry uses simplified openings and one effective eye.
+
+### Light sources
+
+[UMTRI-2001-19, Tables 6 and 8](https://deepblue.lib.umich.edu/bitstream/handle/2027.42/49446/UMTRI-2001-19.pdf) provides the source photometry. The calculation uses the U.S. sales-weighted median intensity in candela at each reported direction for model-year 2000 tungsten-halogen left lamps tested at 12.8 V. The same distribution is assigned to both lamps. These medians do not describe a particular model or a modern LED lamp.
+
+Each table has 25 rows from −5° to +7° elevation by 0.5°, and 45 horizontal directions from −45° to +45° with finer sampling near the axis. The measured horizontal asymmetry is preserved. Aim rotates the photometric frame. The program interpolates bilinearly inside this grid. It never extrapolates a missing value as darkness. An unsupported visible sample makes the affected total **Unknown**. Off and blocked paths contribute zero. Aggregated data cannot resolve sharp individual beam cutoffs.
+
+The orange car has two 160 × 70 mm uniformly emitting apertures spaced 1.38 m apart. Each is in the forward-facing plane of the car. The far-field distribution is divided equally among area samples. This is an assumed near-field representation, since spatially resolved luminance measurements are unavailable. The sample grid is 16 × 8 per lamp per mirror, refined to 48 × 24 for detected partial clipping. Sub-grid clipping may be missed.
+
+### Light reaching the eye
+
+For each specular path let a be the distance from eye to glass, b the distance from glass to emitter, R the sphere radius, c the cosine of incidence and g the cosine between the apparent source and the straight-ahead gaze. The differential spreading factor accounts for the change in reflected solid angle with curvature. In the tangential and sagittal directions the second derivatives of optical path length are k c² + q and k + q respectively.
+
+    k = 1/a + 1/b
+    q = 2c/R
+    S = c² / [a² b² (k + q) (k c² + q)]
+    E_sample = (I / sample_count) × S × max(0, g) × reflectance × transmittance
+
+One mirror reflection and one window transmission are assumed. The default reflectances are 80% by day and 4% when dimmed. The window transmittance is 80%. All are user-adjustable and treated as spectrally neutral. The lux reading sums both lamps through all mirrors, including simultaneous paths. For a plane R tends to infinity and S becomes 1/(a+b)². See the [CIE photometric distance law](https://cie.co.at/eilv/912) and [projected solid angle](https://pbr-book.org/3ed-2018/Color_and_Radiometry/Working_with_Radiometric_Integrals).
+
+The **amber plan layer** is separate from the eye measurement. It shows direct illuminance on a rear-facing vertical detector at the chosen map height, using the point-source cosine law and an opaque vehicle footprint. It is an empty-road probe with a simplified shadow. Its brightness scales with log(1 + lux). Violet dots mark directions outside the table. Hover over the road to read lux. The mirror paths use the finite sources and actual modeled apertures, independently of the display layer.
+
+### Forward contrast
+
+The optional interpretation of the optical power uses the empirical [CIE 146 general disability glare equation](https://www.cie.co.at/publications/cie-collection-glare-2002), also shown in [Uchida et al., slide 29](https://cormusa.org/wp-content/uploads/2018/11/2012_2.4_Uchida_CORM_2012_Mesopic_luminance.pdf#page=29). For each visible sample, θ is the angle in degrees from straight ahead to the reflecting point. A is the reference age and p the eye pigmentation factor. The kernel is used only for 0.1° < θ < 100°.
+
+    K = 10/θ³ + (5/θ² + 0.1p/θ) × [1 + (A/62.5)⁴] + 0.0025p
+    L_veil = sum(E_sample × K)                            [cd/m²]
+    fractional loss of Weber contrast = L_veil / (L_background + L_veil)
+
+The contrast result follows from adding the same veiling luminance to an object and its background. Defaults are age 40, pigmentation factor 0.5, and background luminance 1 cd/m². These are adjustable reference inputs. The percentage is a relative reduction of contrast, never a probability of blindness. The model omits adaptation over time, individual detection thresholds, discomfort, gaze changes, other glare sources, weather, detailed cabin geometry, internal scattering in dirty glass, multiple reflections and direct headlamp visibility.
+
+## Verification and development
+
+Open index.html directly or serve the repository with `python3 -m http.server 8000`. GitHub Pages serves main at the root. There is no build step or third-party runtime request.
+
+Run `node --test test.cjs` with Node 22 or newer. Checks include measured anchor values, missing data, the analytic plane-mirror limit, an independent finite-difference solid-angle Jacobian for curved mirrors, aperture clipping, reciprocity, proportionality, numerical integration convergence, contrast conversion, 2,205 geometry configurations and 90,720 sampled map point comparisons. These check software consistency. Experimental validation would require actual vehicle geometry, beam maps or source luminance, measured glass properties and a lux meter at the eye position.
+
+- **photometry.js** contains numerical median candela samples and angular coordinates.
+- **model.js** solves optical paths, photometry and contrast.
+- **trace.js** traces mirror images, map cross sections and incident light.
+- **scene.js**, **art.js** and **app.js** render the scene and connect inputs.
+
+Inter is bundled under the [SIL Open Font License](Inter-LICENSE.txt).
