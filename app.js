@@ -71,7 +71,7 @@ function render() {
   $('#eyeHeight').max = (r.car.roof - 0.04).toFixed(2);
   $('#glassWidth').max = s.active === 1 ? 340 : 235;
   $('#radius').closest('.slider').hidden = m.type === 'Flat';
-  $$('input[type=range]').forEach((el) => {
+  $$('aside input[type=range]').forEach((el) => {
     const id = el.id,
       v = localSettings.includes(id) ? m[id] : s[id];
     el.value = v;
@@ -124,7 +124,9 @@ function render() {
   const centered = r.views.some((v) => v.centered);
   $('#blindWarning').hidden = centered;
   $('#blindWarning').textContent = seen.length ? 'Center hidden · Part visible' : 'In mirror blind spot';
-  const visibility = seen.length ? 'Seen in ' + seen.join(' and ') + '.' : 'Outside all mirrors.';
+  const visibility = seen.length
+    ? 'Seen in ' + new Intl.ListFormat('en').format(seen) + '.'
+    : 'Outside all mirrors.';
   const note =
     r.lux === null
       ? 'Outside measured beam angles.'
@@ -202,7 +204,7 @@ $('#type').onchange = (e) => {
   if (selected().type === 'Wide angle') selected().radius = 0.78;
   update();
 };
-$$('input[type=range]').forEach(
+$$('aside input[type=range]').forEach(
   (el) =>
     (el.oninput = () => {
       const v = +el.value;

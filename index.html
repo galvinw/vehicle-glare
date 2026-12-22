@@ -13,8 +13,9 @@
       <img src="mark.svg" width="36" height="36" alt="" />
       <h1>Mirror Lab</h1>
       <span class="subtitle">3D mirror optics</span>
-      <button id="help"><i data-icon="help"></i>How it works</button>
-      <button id="reset"><i data-icon="undo"></i>Reset</button>
+      <button id="setup">Left-seat setup</button
+      ><button id="help" aria-label="How it works"><i data-icon="help"></i>How it works</button>
+      <button id="reset" aria-label="Reset"><i data-icon="undo"></i>Reset</button>
     </header>
     <main>
       <section id="visual" aria-label="Simulation">
@@ -126,13 +127,13 @@
             </div>
           </div>
           <div class="slider">
-            <label for="angle">Mirror angle<output for="angle"></output></label>
-            <input type="range" id="angle" min="-12" max="12" step=".5" />
+            <label for="angle">Swivel angle<output for="angle"></output></label>
+            <input type="range" id="angle" min="-25" max="25" step=".1" />
             <div class="ends" id="angleEnds"><span>Left</span><span>Right</span></div>
           </div>
           <div class="slider">
             <label for="tilt">Mirror tilt<output for="tilt"></output></label
-            ><input type="range" id="tilt" min="-10" max="10" step="0.25" />
+            ><input type="range" id="tilt" min="-15" max="15" step="0.1" />
           </div>
           <label class="row">Night dimming<input type="checkbox" role="switch" id="dim" /></label>
           <details>
@@ -205,6 +206,81 @@
         </section>
       </aside>
     </main>
+    <dialog id="guide" aria-labelledby="guideTitle">
+      <form method="dialog">
+        <button aria-label="Cancel setup"><i data-icon="close"></i></button>
+      </form>
+      <h2 id="guideTitle">Left-seat setup</h2>
+      <div id="steps" class="segmented">
+        <button>Rearview</button><button>Left</button><button>Right</button><button>Check</button>
+      </div>
+      <div id="aimStep">
+        <p id="cue"></p>
+        <div class="row" id="poseRow"><button id="pose"></button><span id="poseLabel"></span></div>
+        <div id="glassView">
+          <canvas
+            id="aimCanvas"
+            tabindex="0"
+            aria-label="Drag or use arrows to swivel this mirror in two axes"
+          ></canvas>
+        </div>
+        <div id="readout"></div>
+        <div class="row"><span id="angles"></span><button id="match">Match visual cue</button></div>
+        <p class="sub">
+          Drag the glass or use arrow keys to swivel around its fixed center. Adjust only while parked.
+        </p>
+      </div>
+      <div id="checkStep" hidden>
+        <p>
+          From your seat, check that a passing car enters the side mirror before leaving the rearview.
+          Select a point on either strip to see that moment.
+        </p>
+        <div id="runs"></div>
+        <div id="legend">
+          <span>Rearview</span><span>Side</span><span>Both</span><span>Neither</span>
+        </div>
+        <div id="sample">
+          <div class="row">
+            <button id="chooseLane">Left lane</button><span id="sampleDistance"></span>
+          </div>
+          <div id="pair">
+            <div><small></small><canvas></canvas></div>
+            <div><small>Rearview</small><canvas></canvas></div>
+          </div>
+          <input
+            type="range"
+            aria-label="Passing car distance"
+            id="sampleSlider"
+            min="0"
+            max="25"
+            step="0.25"
+            value="19"
+          />
+        </div>
+        <p id="review"></p>
+        <button id="balance">Fit both sides for coverage</button>
+        <p class="sub">
+          The fit checks for gaps, then favors overlap, coverage of the passing car’s center and lower
+          reflection. The strips count even a visible edge. Check your blind spots over your shoulder
+          before changing lanes.
+        </p>
+        <label class="row"
+          >Reduce interior reflection with night dimming<input
+            type="checkbox"
+            id="guideDim"
+            role="switch"
+        /></label>
+      </div>
+      <div class="row" id="actions">
+        <button id="cancelGuide">Cancel</button><button id="nextGuide">Next</button>
+      </div>
+      <a
+        href="https://www.nhtsa.gov/sites/nhtsa.gov/files/blindzoneglaremirrormethod.pdf"
+        target="_blank"
+        rel="noopener"
+        >NHTSA mirror setup guide ↗</a
+      >
+    </dialog>
     <dialog id="info" aria-labelledby="infoTitle">
       <form method="dialog">
         <button aria-label="Close"><i data-icon="close"></i></button>
@@ -276,6 +352,8 @@
     <script src="trace.js"></script>
     <script src="art.js"></script>
     <script src="scene.js"></script>
+    <script src="fit.js"></script>
     <script src="app.js"></script>
+    <script src="guide.js"></script>
   </body>
 </html>

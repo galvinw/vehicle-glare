@@ -210,3 +210,47 @@ test('Plan sections agree with point solutions away from grazing boundaries', ()
   assert.equal(total, 90720);
   assert.equal(bad, 0);
 });
+
+const Fit = require('./fit.js');
+test('Tilting and swiveling preserve mount centers. Convex glass reduces angular size.', () => {
+  const s = defaults();
+  for (let i = 0; i < 3; i++) {
+    const start = mirror(s, i);
+    s.mirrors[i].angle = 7;
+    s.mirrors[i].tilt = 4;
+    const end = mirror(s, i);
+    assert.deepEqual(start.center, end.center);
+    assert.ok(dot(start.n, end.n) < 1);
+    assert.ok(Fit.scale(end) <= 1);
+    if (i !== 1) assert.ok(Fit.scale(end) < 1);
+    else close(Fit.scale(end), 1);
+  }
+});
+test('White body appears in both mirrors and narrows when swiveling out', () => {
+  const s = defaults();
+  for (const i of [0, 2]) {
+    const start = Fit.strip(mirror(s, i));
+    assert.ok(start > 0.08 && start < 0.2);
+    s.mirrors[i].angle = 6;
+    assert.equal(Fit.strip(mirror(s, i)), 0);
+  }
+});
+test('Setup cues and seated handoff for each vehicle', () => {
+  for (const [vehicle, car] of Object.entries(vehicles)) {
+    const s = defaults();
+    s.vehicle = vehicle;
+    s.eyeHeight = car.eye;
+    const p = Fit.balance(s);
+    const center = Fit.aperture(mirror(p, 1));
+    assert.ok(Math.hypot(center.x, center.z) < 0.01);
+    for (const i of [0, 2]) {
+      const cue = { ...s, mirrors: s.mirrors.slice() };
+      cue.mirrors[i] = Fit.align(s, i);
+      close(Fit.strip(mirror(Fit.posture(cue, i), i)), 0.03, 0.006);
+      const rows = Fit.pass(p, i - 1);
+      assert.equal(rows.length, 101);
+      assert.ok(rows.every((q) => q.rear || q.wing));
+      assert.ok(rows.some((q) => q.rear && q.wing));
+    }
+  }
+});

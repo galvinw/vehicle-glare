@@ -6,6 +6,18 @@ Explore which parts of a following vehicle reach a driver's eye through three mi
 
 **This is a numerical model for comparisons.** It has not been calibrated against a particular vehicle, headlamp or driver. It cannot determine whether someone will be blinded or certify that a driving setup is safe.
 
+## Left-seat setup
+
+Open **Left-seat setup** to preview changes before applying them. For a parked car, center the rear window from the normal driving position. Lean toward the left window for the left mirror and toward the center of the car for the right mirror. Use a sliver of your own car at the inside edge as a starting cue. Return to the driving position to check the handoff. Always check blind spots directly before changing lanes. See [NHTSA’s visual guide](https://www.nhtsa.gov/sites/nhtsa.gov/files/blindzoneglaremirrormethod.pdf) and the [Ontario driver handbook](https://www.ontario.ca/document/official-mto-drivers-handbook/getting-ready-drive).
+
+Drag the glass in two dimensions or use the arrows. The pivot remains fixed. The distant image scale is the local horizontal angular scale at the center relative to a tangent plane mirror at the same mount and viewpoint. Convex glass usually makes distant objects look smaller. Set the glass type to match your vehicle. The default model uses two convex side mirrors and a plane interior mirror as an example. These do not represent every vehicle.
+
+**Match visual cue** aims the interior center ray at the center of the modeled rear opening. For a side mirror, it aims for 3% bodywork along the centerline in the leaned posture and a center ray 3° below horizontal when seated. The modeled left lean puts the eye 10 cm from the window. These are simulation choices, not prescribed real-world percentages or angles.
+
+**Check** tests a straight pass in each adjacent lane, 3.6 m from the vehicle centerline. The target moves from 25 m behind to alongside at 0.25 m intervals. A 37 × 19 ray grid per mirror checks the vehicle solids. The strips count any detected portion. They do not measure whether a driver recognizes the vehicle. Use the slider to inspect the full-resolution images at each distance. A small boundary fragment may appear differently in the sampled strip.
+
+**Fit both sides for coverage** starts from a centered rearview and the side tilt cues. For each side it scans −23° to +23° in 0.5° increments around the simulated zero. It ranks candidates first by positions seen in either mirror, then by overlap capped at three positions, then by coverage of the point 1 m above the passing car’s center, then by lower calculated side reflection in the original scene, then by proximity to the visual cue. It cannot guarantee continuous coverage or zero glare in other scenes. The settings are for this geometry only. Use night dimming where available to attenuate reflections without removing the rear view.
+
 ## Try these experiments
 
 1. Start with the sedan at 10 m center-to-center spacing. Compare both beams, then enable night dimming on the rearview mirror. Dimming changes the reflected light without changing the geometry.
@@ -27,7 +39,7 @@ For each mirror point P with unit surface normal n, let e point from P to the ey
 
     d = 2 (e · n) n − e
 
-The [specular reflection law](https://pbr-book.org/3ed-2018/Reflection_Models/Specular_Reflection_and_Transmission) drives both the map and the mirror previews. The previews trace rays from the eye through the aperture into a simplified solid car, emitting rectangles, roadway and guardrails. They display the surface coordinates of the glass, with illustrative material colors. Black regions show blocked rays or space outside the displayed aperture.
+The [specular reflection law](https://pbr-book.org/3ed-2018/Reflection_Models/Specular_Reflection_and_Transmission) drives both the map and the mirror previews. The previews trace rays from the eye through the aperture into a simplified solid car, emitting rectangles, roadway and guardrails. They display the surface coordinates of the glass, with illustrative material colors. The initial side mirrors are turned slightly inward so the inner edges show the white vehicle. Rays hitting the car render the painted body, window and trim. The visible strip narrows and disappears as the glass swivels outward.
 
 The plan shows the empty-road visibility of points at a selected height. The target is overlaid for comparison. The program cuts the reflected rays at longitudinal stations 0.10 m apart and refines the horizontal boundaries with the inverse optical solution. Red hatching means a point is outside all three mirror fields behind the eye. The car center warning uses an independent point test. Neither tests direct sight or a head turn. Extremely narrow or disconnected sections, grazing intersections and subpixel fragments may be missed by sampling.
 
@@ -72,6 +84,7 @@ Run `node --test test.cjs` with Node 22 or newer. Checks include measured anchor
 
 - **photometry.js** contains numerical median candela samples and angular coordinates.
 - **model.js** solves optical paths, photometry and contrast.
+- **fit.js** implements parked eye positions, the visual cue and the lane sweep.
 - **trace.js** traces mirror images, map cross sections and incident light.
 - **scene.js**, **art.js** and **app.js** render the scene and connect inputs.
 

@@ -72,7 +72,7 @@ const Optics = (() => {
         glassWidth: i === 1 ? 255 : 195,
         glassHeight: i === 1 ? 72 : 125,
         radius: 1.35,
-        angle: 0,
+        angle: [-3.5, 0, -4.5][i],
         tilt: 0,
         dim: false,
         reflectance: 80,
@@ -193,14 +193,23 @@ const Optics = (() => {
     return m;
   }
   // Intersection with the rectangular side window and the rear aperture / deck.
-  function clear(m, p, d) {
+  function throughWindow(m, p) {
     const c = m.car;
     if (m.side) {
       const t = ((m.side * c.w) / 2 - m.eye.x) / (p.x - m.eye.x);
       const y = m.eye.y + t * (p.y - m.eye.y),
         z = m.eye.z + t * (p.z - m.eye.z);
       if (t < 0 || t > 1 || y < -c.l * 0.22 || y > 0.32 || z < c.eye - 0.33 || z > c.roof) return false;
-      return m.side * p.x + (Math.min(0, m.side * d.x) * (c.l / 2 - p.y)) / d.y >= c.w / 2;
+    }
+    return true;
+  }
+  function clear(m, p, d) {
+    const c = m.car;
+    if (m.side) {
+      return (
+        throughWindow(m, p) &&
+        m.side * p.x + (Math.min(0, m.side * d.x) * (c.l / 2 - p.y)) / d.y >= c.w / 2
+      );
     }
     const t = (c.window - p.y) / d.y;
     return (
@@ -218,7 +227,10 @@ const Optics = (() => {
     const e = unit(sub(m.eye, p)),
       cos = dot(e, n);
     const d = sub(V(2 * cos * n.x, 2 * cos * n.y, 2 * cos * n.z), e);
-    return { p, d, n, open: cos > 0 && d.y > 0 && clear(m, p, d) };
+    const facing = cos > 0 && d.y > 0;
+    const open = facing && clear(m, p, d);
+    const body = !!(m.side && !open && facing && throughWindow(m, p));
+    return { p, d, n, open, body };
   }
   // The specular point on a convex sphere lies in the plane through its center,
   // eye and source. Bisect the visible arc where tangential components cancel.

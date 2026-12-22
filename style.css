@@ -903,3 +903,253 @@ aside section {
     aspect-ratio: 3.43;
   }
 }
+#setup,
+#nextGuide,
+#balance {
+  background: var(--mint);
+  color: #092927;
+  font-weight: 620;
+  font-size: 13px;
+  padding: 10px 15px;
+}
+#setup {
+  margin-left: auto;
+}
+#help {
+  margin-left: 0;
+}
+#guide {
+  width: min(570px, 96vw);
+  padding: 22px 26px;
+  max-height: 94dvh;
+}
+#guide button[hidden],
+#guide [hidden] {
+  display: none;
+}
+#steps {
+  grid-template-columns: 1.3fr 1fr 1fr 1fr;
+  margin: 13px 0;
+}
+#cue {
+  min-height: 44px;
+}
+#pose,
+#match,
+#cancelGuide {
+  padding: 7px 10px;
+  border: 1px solid #46505d;
+  font-size: 12px;
+}
+#poseRow {
+  min-height: 32px;
+  justify-content: flex-end;
+  gap: 13px;
+  color: #b4c5d5;
+}
+#glassView {
+  display: flex;
+  justify-content: center;
+  margin: 10px 0;
+}
+#aimCanvas {
+  max-width: 100%;
+  max-height: clamp(140px, 29vh, 280px);
+  width: auto;
+  height: auto;
+  cursor: move;
+  touch-action: none;
+  border-radius: 14px;
+  outline: 2px solid #4a5363;
+  outline-offset: 2px;
+}
+#aimCanvas:focus-visible {
+  outline-color: var(--mint);
+}
+#readout,
+#guide a,
+.sub,
+#legend {
+  font-size: 12px;
+}
+#readout {
+  color: var(--mint);
+  text-align: center;
+  margin: 13px 0;
+}
+#actions {
+  border-top: 1px solid #353c46;
+  padding: 15px 0 8px;
+  margin-top: 16px;
+}
+#guide .sub {
+  color: #aab7c4;
+  margin-top: 11px;
+}
+#guide a {
+  color: #aab7c4;
+}
+#guide p {
+  line-height: 1.48;
+}
+.passbar {
+  display: flex;
+  height: 16px;
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 6px 0 13px;
+}
+.passbar span {
+  flex: 1;
+}
+.pass0,
+#legend span:nth-child(4)::before {
+  background: #ff877e;
+}
+.pass1,
+#legend span:nth-child(1)::before {
+  background: #75a8fe;
+}
+.pass2,
+#legend span:nth-child(2)::before {
+  background: #55e1cf;
+}
+.pass3,
+#legend span:nth-child(3)::before {
+  background: #ccaeff;
+}
+#legend {
+  display: flex;
+  gap: 12px;
+}
+#legend span::before {
+  content: '';
+  display: inline-block;
+  height: 8px;
+  width: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+}
+#review {
+  margin: 14px 0;
+}
+#previews canvas,
+#previews [data-view='1'] canvas {
+  aspect-ratio: auto;
+  height: auto;
+  max-height: 23vh;
+  max-width: 100%;
+  width: auto;
+  margin: auto;
+}
+#previews button {
+  width: 100%;
+}
+#previews {
+  grid-template-columns: 1fr 2.25fr 1fr;
+}
+@media (max-width: 900px) {
+  #previews {
+    grid-template-columns: 1fr 1.75fr 1fr;
+  }
+  #previews canvas,
+  #previews [data-view='1'] canvas {
+    max-height: 11svh;
+  }
+}
+@media (max-width: 640px) {
+  #setup {
+    padding: 8px;
+    font-size: 11px;
+  }
+  #help {
+    font-size: 0;
+    gap: 0;
+  }
+  #guide {
+    padding: 15px;
+  }
+  #guide h2 {
+    font-size: 19px;
+  }
+  #guide .row,
+  #guide p {
+    font-size: 12px;
+  }
+  #previews {
+    grid-template-columns: 1fr 1.45fr 1fr;
+  }
+  #angles {
+    max-width: 48%;
+  }
+}
+@media (max-width: 370px) {
+  #reset {
+    font-size: 0;
+    gap: 0;
+  }
+  header {
+    padding: 0 9px;
+  }
+}
+#balance {
+  float: none;
+  margin: 0;
+  width: 100%;
+}
+.passbar {
+  cursor: crosshair;
+}
+#sample {
+  margin: 10px 0 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+#chooseLane {
+  color: var(--mint);
+  padding: 4px 0;
+  float: none;
+}
+#pair {
+  display: grid;
+  grid-template-columns: 1fr 2.25fr;
+  gap: 10px;
+}
+#pair.onRight {
+  grid-template-columns: 2.25fr 1fr;
+}
+#pair.onRight div:first-child {
+  order: 1;
+}
+#pair canvas {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 12vh;
+  height: auto;
+  border-radius: 8px;
+  margin: auto;
+}
+#pair div {
+  min-width: 0;
+}
+#pair small {
+  color: #c1c8d4;
+  display: block;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+#sampleSlider {
+  direction: rtl;
+  --p: 0%;
+  margin-top: 8px;
+}
+#guide #checkStep .sub {
+  line-height: 1.45;
+}
+#checkStep .row {
+  gap: 8px;
+}
+#checkStep label.row input {
+  flex: none;
+}

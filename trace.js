@@ -218,6 +218,56 @@ const Trace = ((Optics) => {
       z: p.z + depth * d.z,
     };
   }
+  // Rays that meet our own car terminate on its painted side or the cabin frame.
+  // y and z are world positions, so door seams and glass move with the reflection.
+  function ownSurface(q, m) {
+    const { p, d } = q,
+      c = m.car;
+    if (q.body) {
+      const t = ((m.side * c.w) / 2 - p.x) / d.x;
+      const y = p.y + t * d.y,
+        z = p.z + t * d.z,
+        rel = z - c.eye;
+      const seam = Math.min(Math.abs(y - 0.25), Math.abs(y - c.window + 0.14));
+      const end = Math.min(c.window - 0.15, c.l / 2 - 0.56);
+      if (
+        rel > -0.265 &&
+        rel < 0.17 &&
+        y < end &&
+        y > -0.9 &&
+        rel < 0.15 - 0.37 * Math.max(y - end + 0.55, 0)
+      ) {
+        if (seam < 0.055 || y > end - 0.06) return [15, 20, 28];
+        const tint = 35 + 105 * (rel + 0.27) + 17 * Math.sin(4 * y + rel * 3);
+        return [tint * 0.72, tint * 0.9, tint + 18];
+      }
+      if (y > c.l / 2 - 0.19 && rel < -0.16 && rel > -0.36) return [229, 49, 36];
+      if (seam < 0.009) return [48, 56, 69];
+      if (Math.abs(rel + 0.29) < 0.012 && y < end) return [242, 248, 255];
+      if (
+        Math.abs(rel + 0.39) < 0.027 &&
+        ((y > -0.06 && y < 0.14) || (y > end - 0.28 && y < end - 0.08))
+      )
+        return rel > -0.395 ? [245, 249, 255] : [41, 50, 66];
+      if (rel > -0.27 && y >= end) {
+        const k = 185 + 38 * Math.cos(10 * (y - end));
+        return [k, k + 7, k + 14];
+      }
+      const paint = 166 + 53 * Math.cos(10 * (rel + 0.31)) + 12 * Math.cos(y * 3);
+      return [paint, paint + 7, paint + 17];
+    }
+    if (!m.side) {
+      const t = (c.window - p.y) / d.y,
+        x = p.x + t * d.x,
+        z = p.z + t * d.z;
+      const edge = Math.min(c.aperture - Math.abs(x), z - c.sill, c.roof - z);
+      if (edge > 0) return [112, 128, 145];
+      if (edge > -0.035) return [15, 17, 22];
+      const k = 48 + 22 * Math.cos(5 * x + z);
+      return [k, k + 6, k + 15];
+    }
+    return [16, 19, 24];
+  }
   function cache(m) {
     if (screens[m.i]?.key === m.key) return screens[m.i];
     const width = m.side ? 288 : 464,
@@ -256,9 +306,10 @@ const Trace = ((Optics) => {
         k = 4 * i;
       data[k + 3] = 255;
       if (!q.open) {
-        data[k] = 16;
-        data[k + 1] = 19;
-        data[k + 2] = 24;
+        const rgb = ownSurface(q, m);
+        data[k] = rgb[0] * scale;
+        data[k + 1] = rgb[1] * scale;
+        data[k + 2] = rgb[2] * scale;
         continue;
       }
       const { d } = q,
