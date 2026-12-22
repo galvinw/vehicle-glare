@@ -89,22 +89,32 @@ function vehicleInfo(role, car, views) {
 }
 function reflectionLayer(r) {
   const panel = $('#reflectionKey');
-  panel.hidden = !s.layers.reflections;
+  const eye = s.layers.eyeLight;
+  panel.hidden = $('#reflectionMode').hidden = !s.layers.reflections;
+  $$('[data-measure]').forEach((btn) =>
+    btn.setAttribute('aria-pressed', btn.dataset.measure === (eye ? 'eye' : 'glass')),
+  );
+  $('#reflectionKey strong span').textContent = eye ? '· at your eye' : '· all directions';
   if (panel.hidden) return;
   $$('#reflectionKey div').forEach((el, i) => {
     const m = r.views[i],
       canvas = el.querySelector('canvas');
-    const map = (m.reflection = Optics.reflectionMap(m, r.lamps));
+    const map = (m.reflection = eye ? Optics.eyeMap(m) : Optics.reflectionMap(m, r.lamps));
     map.canvas = canvas;
     const { width, height, cells, flux } = map;
-    el.querySelector('b').textContent =
-      flux === null ? 'Unknown' : flux > 0 && flux < 0.001 ? '<0.001 lm' : flux.toFixed(3) + ' lm';
+    el.querySelector('b').textContent = eye
+      ? lx(m.lux)
+      : flux === null
+        ? 'Unknown'
+        : flux > 0 && flux < 0.001
+          ? '<0.001 lm'
+          : flux.toFixed(3) + ' lm';
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d'),
       frame = ctx.createImageData(width, height);
     for (const [j, v] of cells.entries()) {
-      const t = Math.min(1, Math.log1p(4 * v) / Math.log1p(400));
+      const t = Math.min(1, Math.log1p((eye ? 4000 : 4) * v) / Math.log1p(400));
       frame.data.set(
         Number.isNaN(v) ? [193, 129, 245, 255] : [Math.min(255, 485 * t), 255 * t, 230 * t ** 3, 255],
         4 * j,
@@ -112,6 +122,40 @@ function reflectionLayer(r) {
     }
     ctx.putImageData(frame, 0, 0);
   });
+}
+
+// A parallel test beam in the horizontal cross section of the selected
+// glass. Exaggerate the surface depth for readability only. The reflected
+// slopes are computed from the local normals in an isolated optical frame.
+function showCurve(m, lamps) {
+  const flat = !Number.isFinite(m.radius),
+    concave = m.radius < 0;
+  const panel = $('#curvature');
+  panel.hidden = flat && !m.side;
+  if (panel.hidden) return;
+  const plane = flat ? m : { ...m, radius: Infinity, origin: null };
+  $('#flatLux').textContent = lx(flat ? m.lux : Optics.exposure(plane, lamps));
+  $('#curveLux').textContent = lx(m.lux);
+  $('#concaveNote').hidden = !concave;
+  const scale = Fit.scale(m);
+  $('#glassScale').textContent = (scale > 100 ? '>100' : scale.toFixed(2)) + '× distant scale';
+  $('#bend').textContent = flat ? 'Parallel rays' : concave ? 'Converging' : 'Diverging';
+  const point = (u) => {
+    const { n, p } = Optics.surface(m, (u * m.width) / 2, 0);
+    const du = Optics.dot(Optics.sub(p, m.center), m.n);
+    const slope = Optics.dot(n, m.u),
+      c = Optics.dot(n, m.n);
+    return { x: 80 - 680 * du, y: 27 - 21 * u, k: (2 * c * slope) / (2 * c * c - 1) };
+  };
+  const pts = Array.from({ length: 33 }, (_, i) => point(i / 16 - 1));
+  const paths = [-0.78, 0, 0.78]
+    .map((u) => {
+      const { x, y, k } = point(u);
+      return `<path stroke="#8f9faf" stroke-dasharray="3 3" d="M3 ${y}H${x}"/><path stroke="#ffca72" d="M${x} ${y}L3 ${y - k * (x - 3) * 2.4}"/>`;
+    })
+    .join('');
+  $('#profile').innerHTML =
+    `<g fill="none" stroke-width="1.4">${paths}<polyline points="${pts.map((p) => p.x + ',' + p.y).join(' ')}" stroke="#65e4d7" stroke-width="3.3" stroke-linecap="round"/></g>`;
 }
 
 function render() {
@@ -185,12 +229,13 @@ function render() {
     $('output[for=' + id + ']').textContent = label;
   });
   const active = r.views[s.active];
+  showCurve(active, r.lamps);
   $('#dimensions').textContent =
     m.glassWidth +
     ' × ' +
     m.glassHeight +
     ' mm · ' +
-    (isFinite(active.radius) ? 'Radius ' + active.radius + ' m' : 'Plane mirror');
+    (isFinite(active.radius) ? 'Radius ' + Math.abs(active.radius) + ' m' : 'Plane mirror');
   $('#sliceLink').textContent = 'Map height  ' + s.slice.toFixed(2) + ' m';
   $('#level').textContent = lx(r.lux);
   const loss = r.loss === null ? 'Unknown' : (100 * r.loss).toFixed(1) + '%';
@@ -231,14 +276,17 @@ function render() {
   $('#explain').textContent = visibility + ' ' + note;
   let rows = '';
   for (const view of r.views)
-    view.paths.forEach(({ hit, lux, fraction, unresolved }, j) => {
+    view.paths.forEach(({ hit, lux, fraction, glassFraction, unresolved }, j) => {
       rows +=
         '<tr><td>' +
         names[view.i] +
         ' · ' +
         (j ? 'R' : 'L') +
         '</td><td>' +
-        (unresolved ? 'Unknown' : Number((100 * fraction).toPrecision(3)) + '%') +
+        (unresolved
+          ? 'Unknown'
+          : Number((100 * (fraction ?? glassFraction)).toPrecision(3)) +
+            (glassFraction === undefined ? '% lamp' : '% glass')) +
         '</td><td>' +
         (hit ? decimal(hit.I) : '—') +
         '</td><td>' +
@@ -291,6 +339,13 @@ $('#dim').onchange = (e) => {
   selected().dim = e.target.checked;
   update();
 };
+$$('[data-measure]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      s.layers.eyeLight = b.dataset.measure === 'eye';
+      update();
+    }),
+);
 $('#type').onchange = (e) => {
   selected().type = e.target.value;
   if (selected().type === 'Convex') selected().radius = 1.35;
@@ -305,7 +360,7 @@ $$('aside input[type=range]').forEach(
       else if (el.id === 'behind') Optics.place(s, v, s.offset, true);
       else if (el.id === 'offset') Optics.place(s, s.behind, v);
       else s[el.id] = v;
-      if (el.id === 'radius')
+      if (el.id === 'radius' && selected().type !== 'Concave')
         selected().type = v === 1.35 ? 'Convex' : v === 0.78 ? 'Wide angle' : 'Custom';
       update();
     }),

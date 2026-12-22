@@ -1230,7 +1230,7 @@ const Vehicles = (() => {
     group.removeFromParent();
     group.clear();
   }
-  return { mesh, grid, paint, solid, box, bar, car, texture, dispose, roofProfile, lightRig };
+  return { mesh, grid, paint, finish, solid, box, bar, car, texture, dispose, roofProfile, lightRig };
 })();
 
 const Street = (() => {

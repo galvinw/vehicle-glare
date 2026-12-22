@@ -4,9 +4,15 @@ const SpatialMath = ((O) => {
   const xyz = (p) => [p.x, p.z, p.y];
   function surface(m, nu = 32, nv = 18) {
     return Array.from({ length: nv + 1 }, (_, j) =>
-      Array.from({ length: nu + 1 }, (_, i) =>
-        O.ray(m, (i / nu - 0.5) * m.width, (j / nv - 0.5) * m.height),
-      ),
+      Array.from({ length: nu + 1 }, (_, i) => {
+        const x = (2 * i) / nu - 1,
+          y = (2 * j) / nv - 1;
+        const scale =
+          m.side && (x || y) ? Math.max(Math.abs(x), Math.abs(y)) / Math.pow(x ** 6 + y ** 6, 1 / 6) : 1;
+        const u = (x * scale) / 2,
+          v = (y * scale) / 2;
+        return { ...O.ray(m, u * m.width, v * m.height), uv: [0.5 + u, 0.5 + v] };
+      }),
     );
   }
   function envelope(m, samples, far) {
@@ -143,7 +149,7 @@ const Spatial =
             dark = paint(0x131b26);
           let mat = seated()
             ? solid(0xffffff, { map: textures[m.i] })
-            : paint(active ? color : 0x8097ae);
+            : Vehicles.finish(0x466078, 0.43, 180);
           if (seated()) textures[m.i].needsUpdate = true;
           else if (m.reflection) {
             mat.dispose();
@@ -151,7 +157,14 @@ const Spatial =
             map.colorSpace = T.SRGBColorSpace;
             mat = solid(0xffffff, { map });
           }
-          grid(overlays, mat, data, true);
+          const face = grid(overlays, mat, data, true);
+          face.geometry.setAttribute(
+            'uv',
+            new T.Float32BufferAttribute(
+              samples.flat().flatMap((q) => q.uv),
+              2,
+            ),
+          );
           const perimeter = [
             ...data[0],
             ...data.slice(1).map((row) => row.at(-1)),
@@ -161,29 +174,30 @@ const Spatial =
               .reverse()
               .map((row) => row[0]),
           ];
-          const back = perimeter.map((p) => p.map((x, i) => x - 0.029 * xyz(m.n)[i]));
-          const lip = perimeter.map((p) => p.map((x, i) => x + 0.04 * (x - xyz(m.center)[i])));
-          grid(overlays, rim, [perimeter, lip]);
-          grid(overlays, dark, [lip, back]);
-          // Taper the painted housing around the fixed optical aperture.
           const center = xyz(m.center),
             normal = xyz(m.n);
-          const cap = back.map((p) =>
-            p.map((x, i) => center[i] + (x - center[i]) * 1.09 - 0.004 * normal[i]),
-          );
-          grid(overlays, dark, [back, cap]);
-          const shell = Array.from({ length: 13 }, (_, i) => {
-            const angle = (i * Math.PI) / 24;
-            return cap.map((p) =>
-              p.map(
-                (x, k) =>
-                  center[k] +
-                  (x - center[k] + 0.036 * normal[k]) * Math.cos(angle) -
-                  normal[k] * (0.036 + (m.side ? 0.067 : 0.008) * Math.sin(angle)),
-              ),
+          const ring = (scale, depth) =>
+            perimeter.map((p) =>
+              p.map((value, k) => center[k] + scale * (value - center[k]) - depth * normal[k]),
+            );
+          const gasket = ring(1.016, -0.001),
+            ridge = ring(1.042, -0.002);
+          grid(overlays, dark, [perimeter, gasket]);
+          grid(overlays, rim, [gasket, ridge]);
+          const outer = ring(m.side ? 1.164 : 1.075, 0.012);
+          grid(overlays, dark, [ridge, ring(1.068, -0.001), ring(m.side ? 1.141 : 1.066, 0.004), outer]);
+          const band = ring(m.side ? 1.166 : 1.077, 0.03);
+          grid(overlays, paint(0x222937), [outer, band]);
+          const cap = ring(m.side ? 1.164 : 1.064, 0.033);
+          grid(overlays, paint(0x080d15), [band, cap]);
+          const shell = Array.from({ length: 17 }, (_, j) => {
+            const theta = (j * pi) / 32;
+            return ring(
+              (m.side ? 1.164 : 1.064) * Math.cos(theta),
+              0.033 + (m.side ? 0.067 : 0.009) * Math.sin(theta),
             );
           });
-          grid(overlays, m.side ? paint(0xc5cfdb, { shininess: 88 }) : dark, shell);
+          grid(overlays, m.side ? Vehicles.finish(0xc6d2df, 0.135) : dark, shell);
           const mount = m.side
             ? [m.side * (m.car.w / 2 - 0.072), m.car.sideHeight - 0.16, m.y - 0.036]
             : model.anchor;
@@ -194,10 +208,31 @@ const Spatial =
           );
           const elbow = [stem.x, stem.z + (m.side ? -0.055 : 0.004), stem.y];
           const rod = m.side ? 0.018 : 0.009;
-          bar(overlays, dark, xyz(stem), elbow, rod);
-          bar(overlays, dark, elbow, mount, rod);
+          if (m.side) {
+            const base = mesh(overlays, new T.SphereGeometry(1, 24, 16), dark, ...mount);
+            base.scale.set(0.058, 0.048, 0.089);
+            const arm = Array.from({ length: 15 }, (_, j) => {
+              const t = j / 14;
+              const mid = mount.map(
+                (x, k) => (1 - t) ** 2 * x + 2 * t * (1 - t) * elbow[k] + t * t * xyz(stem)[k],
+              );
+              const width = 0.048 - 0.022 * Math.sin(pi * t);
+              return Array.from({ length: 21 }, (_, k) => {
+                const angle = (pi * k) / 10;
+                return [
+                  mid[0] - m.side * t * 0.021 * Math.cos(angle),
+                  mid[1] + 0.02 * (1 - t) * Math.cos(angle),
+                  mid[2] + width * Math.sin(angle),
+                ];
+              });
+            });
+            grid(overlays, dark, arm);
+          } else {
+            bar(overlays, dark, xyz(stem), elbow, rod);
+            bar(overlays, dark, elbow, mount, rod);
+          }
           if (!m.side) box(overlays, dark, ...mount, 0.079, 0.041, 0.035, 0.016);
-          mesh(overlays, new T.SphereGeometry(rod, 10, 8), dark, ...elbow);
+          if (!m.side) mesh(overlays, new T.SphereGeometry(rod, 10, 8), dark, ...elbow);
           if (!active || seated() || !settings.layers.coverage) return;
           const { faces, lines } = envelope(m, samples, Math.max(12, settings.behind + 3));
           if (!faces.length) return;

@@ -15,6 +15,13 @@ const Fit = ((O, T) => {
     let a = 0,
       b = 1;
     const blocked = (t) => ray(m, m.side * (t - 0.5) * m.width, 0).body;
+    if (m.radius < 0) {
+      // Concave images may invert or split, so a strip is not necessarily
+      // contiguous or on the inboard edge.
+      let visible = 0;
+      for (let j = 0; j < 256; j++) if (blocked((j + 0.5) / 256)) visible++;
+      return visible / 256;
+    }
     if (!blocked(0)) return 0;
     if (blocked(1)) return 1;
     for (let i = 0; i < 15; i++) {
@@ -61,7 +68,8 @@ const Fit = ((O, T) => {
         for (let k = 0; k < 14; k++) {
           settings.angle = (a + b) / 2;
           const m = mirror(p, i);
-          if (ray(m, -m.side * 0.47 * m.width, 0).body) a = settings.angle;
+          if (m.radius < 0 ? strip(m) > 0.03 : ray(m, -m.side * 0.47 * m.width, 0).body)
+            a = settings.angle;
           else b = settings.angle;
         }
         a = -15;

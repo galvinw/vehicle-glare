@@ -717,3 +717,153 @@ test('Changing body shading preserves the photometric lamp mask', () => {
     assert.deepEqual(a.data.slice(offset, offset + 4), b.data.slice(offset, offset + 4));
   }
 });
+
+test('Glass width and height change the optical field independently inside fixed preview frames', () => {
+  for (const i of [0, 1, 2]) {
+    const s = defaults(),
+      control = s.mirrors[i];
+    const inspect = (glassWidth, glassHeight) => {
+      Object.assign(control, { glassWidth, glassHeight });
+      const r = evaluate(s),
+        m = r.views[i],
+        image = T.image(s, r, m);
+      return {
+        size: [image.width, image.height],
+        horizontal: ray(m, m.width / 2, 0).d,
+        vertical: ray(m, 0, m.height / 2).d,
+        center: ray(m, 0, 0).d,
+        image: image.data,
+      };
+    };
+    const start = inspect(110, 55),
+      wide = inspect(i === 1 ? 340 : 235, 55),
+      tall = inspect(110, 175);
+    assert.deepEqual(start.size, wide.size);
+    assert.deepEqual(start.size, tall.size);
+    assert.deepEqual(start.center, wide.center);
+    assert.deepEqual(start.center, tall.center);
+    assert.deepEqual(start.horizontal, tall.horizontal);
+    assert.deepEqual(start.vertical, wide.vertical);
+    assert.ok(len(sub(wide.horizontal, start.horizontal)) > 0.02);
+    assert.ok(len(sub(tall.vertical, start.vertical)) > 0.02);
+    assert.ok(wide.image.some((x, k) => x !== start.image[k]));
+    assert.ok(tall.image.some((x, k) => x !== start.image[k]));
+  }
+});
+test('Opposite curvatures have opposite sag and reflection slopes about an unchanged pivot', () => {
+  const s = defaults();
+  for (const i of [0, 1, 2]) {
+    const m = mirror(s, i),
+      center = m.center;
+    for (const type of ['Convex', 'Flat', 'Concave']) {
+      s.mirrors[i].type = type;
+      const v = mirror(s, i),
+        { p, n } = O.surface(v, 0.045, 0);
+      const reflected = sub(add(n, n, 2 * dot(n, v.n) - 1), v.n);
+      const sign = type === 'Convex' ? 1 : type === 'Flat' ? 0 : -1;
+      assert.deepEqual(v.center, center);
+      close(dot(sub(p, center), v.n), -sign * (1.35 - Math.sqrt(1.35 ** 2 - 0.045 ** 2)));
+      close(dot(reflected, v.u), ((sign * 2 * 0.045) / 1.35) * dot(n, v.n));
+      if (v.side) assert.equal(ray(v, 0.498 * v.width, 0.498 * v.height).open, false);
+    }
+  }
+});
+test('Concave glass preserves ray reciprocity, including inverted and folded images', () => {
+  const s = defaults();
+  let paths = 0;
+  for (const i of [0, 1, 2])
+    for (const radius of [0.55, 1.35, 1.85, 3])
+      for (const angle of [-9, 0, 11]) {
+        Object.assign(s.mirrors[i], { type: 'Concave', angle, radius });
+        const m = mirror(s, i);
+        for (const u of [-0.45, -0.2, 0, 0.25, 0.45])
+          for (const v of [-0.4, 0, 0.29]) {
+            const q = ray(m, m.width * u, m.height * v);
+            if (!q.open) continue;
+            paths++;
+            const source = add(q.p, q.d, 8.5),
+              hit = specular(m, source);
+            assert.ok(hit);
+            const check = ray(m, hit.u, hit.v);
+            close(len(sub(check.d, hit.d)), 0, 1e-7);
+            close(len(sub(check.p, hit.p)), 0, 1e-7);
+          }
+      }
+  assert.ok(paths > 200);
+});
+test('Concave plan sections follow inverse optical paths at 37,800 stations', () => {
+  const s = defaults();
+  let n = 0;
+  for (let i of [0, 1, 2])
+    for (let radius of [0.55, 1.35, 1.8, 2.5, 3])
+      for (let z of [0.8, 1.1, 1.4]) {
+        Object.assign(s.mirrors[i], { type: 'Concave', radius });
+        const m = mirror(s, i);
+        const b = T.section(m, z, 25);
+        for (let y = 1; y <= 24; y++)
+          for (let x = -4.25; x <= 4.25; x += 0.25) {
+            const expected = O.sees(m, x, y, z);
+            n++;
+            assert.equal(
+              b.some((a) => a.some((q) => q.y === y && q.lo < x && q.hi > x)),
+              expected,
+            );
+          }
+      }
+  assert.equal(n, 37800);
+});
+test('Finite lamp integration near focus matches a separate dense solid angle sum', () => {
+  const s = defaults();
+  for (const [i, radius] of [
+    [0, 1.35],
+    [1, 1.35],
+    [2, 2.8],
+  ]) {
+    Object.assign(s.mirrors[i], { type: 'Concave', radius });
+    const m = mirror(s, i),
+      axis = ray(m, 0, 0);
+    const lamp = { ...emitters(s)[0], ...add(axis.p, axis.d, 9) };
+    const N = 400;
+    let sum = 0;
+    for (let j = 0; j < N; j++)
+      for (let k = 0; k < N; k++) {
+        const { open, p, n, d } = ray(
+          m,
+          ((k + 0.5) / N - 0.5) * m.width,
+          ((j + 0.5) / N - 0.5) * m.height,
+        );
+        if (!open) continue;
+        const dist = (lamp.y - p.y) / d.y;
+        if (
+          dist <= 0 ||
+          Math.abs(p.x + dist * d.x - lamp.x) > O.lampW / 2 ||
+          Math.abs(p.z + dist * d.z - lamp.z) > O.lampH / 2
+        )
+          continue;
+        const e = sub(m.eye, p);
+        const L = (O.candela(lamp, -d.x, -d.y, -d.z) * m.rho * m.tau) / (O.lampW * O.lampH * d.y);
+        sum += (((L * dot(e, n) * e.y) / (dot(e, e) ** 2 * dot(m.n, n))) * m.width * m.height) / (N * N);
+      }
+    const result = integrate(m, lamp, 48, 24);
+    assert.ok(sum > 0 && Number.isFinite(result.lux));
+    close(result.lux, sum, sum * 0.007);
+  }
+});
+test('Each eye map sums to the displayed exposure, including zero and unsupported beams', () => {
+  const s = defaults();
+  s.layers.reflections = s.layers.eyeLight = true;
+  Object.assign(s.mirrors[0], { type: 'Concave', radius: 0.55 });
+  for (const pitch of [0, 10]) {
+    s.pitch = pitch;
+    for (const beam of [0, 1, 2]) {
+      s.beam = beam;
+      const r = evaluate(s);
+      for (const view of r.views) {
+        const total = O.eyeMap(view).cells.reduce((a, b) => a + b, 0);
+        if (view.lux === null) assert.ok(Number.isNaN(total));
+        else close(total, view.lux, 1e-8);
+      }
+      if (beam && pitch === 0) assert.ok(r.views[0].lux > 0);
+    }
+  }
+});

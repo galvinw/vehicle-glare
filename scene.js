@@ -257,7 +257,7 @@ const Render = (() => {
       const x = X(m.y),
         y = Y(m.x);
       if (m.reflection) {
-        const flux = m.reflection.flux;
+        const flux = m.recordEye ? m.reflection.lux : m.reflection.flux;
         if (flux === null) glow(c, x, y, 15, '211,149,255', 0.85);
         else if (flux > 0)
           glow(c, x, y, 10 + 16 * Math.min(1, Math.log1p(flux * 80) / 5), '255,185,65', 0.95);

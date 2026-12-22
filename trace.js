@@ -55,6 +55,26 @@ const Trace = ((Optics) => {
         let lo = Infinity,
           hi = -Infinity;
         for (const col of columns) {
+          if (m.radius < 0) {
+            // After a fold the vertical ordering may reverse or cross the
+            // requested height several times. Intersect every segment.
+            let prev = col[0],
+              z0 = prev.z + (y - prev.y) * prev.dz;
+            for (let i = 1; i < col.length; i++) {
+              const next = col[i],
+                z1 = next.z + (y - next.y) * next.dz;
+              if (z0 !== z1 && (z - z0) * (z - z1) <= 0 && y >= Math.max(prev.y, next.y)) {
+                const f = (z - z0) / (z1 - z0),
+                  x =
+                    (1 - f) * (prev.x + (y - prev.y) * prev.dx) + f * (next.x + (y - next.y) * next.dx);
+                lo = Math.min(lo, x);
+                hi = Math.max(hi, x);
+              }
+              z0 = z1;
+              prev = next;
+            }
+            continue;
+          }
           let a = 0,
             b = col.length - 1;
           while (b - a > 1) {
@@ -76,7 +96,7 @@ const Trace = ((Optics) => {
         // Refine both edges against the inverse specular solution. A finite
         // aperture grid can otherwise leave bands of false occlusion at long range.
         const visible = (x) => {
-          const hit = Optics.specular(m, { x, y, z });
+          const hit = Optics.specular(m, { x, y, z }, id);
           return !!hit && Optics.opening(m, hit.p, hit.d) === id;
         };
         function boundary(inside, outside) {
@@ -432,7 +452,9 @@ const Trace = ((Optics) => {
   function cache(m) {
     if (screens[m.i]?.key === m.key) return screens[m.i];
     const width = m.side ? 288 : 464,
-      height = Math.min(300, Math.round((width * m.height) / m.width)),
+      // Fixed preview raster. The physical aperture controls the ray interval
+      // independently in each axis, never the frame or page layout.
+      height = m.side ? 185 : 131,
       rays = [];
     for (let j = 0; j < height; j++)
       for (let i = 0; i < width; i++) {
@@ -450,7 +472,7 @@ const Trace = ((Optics) => {
             q.y = p.y + road * d.y;
           }
         }
-        if (!q.open) q.rgb = ownSurface(q, m);
+        if (!q.open) q.rgb = q.clipped ? [18, 23, 31] : ownSurface(q, m);
         else if (q.road === Infinity && q.rail === undefined) q.sky = sky(q.d);
         rays.push(q);
       }

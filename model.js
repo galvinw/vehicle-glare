@@ -139,6 +139,7 @@ const Optics = (() => {
       })),
       layers: {
         reflections: false,
+        eyeLight: false,
         coverage: true,
         blind: true,
         paths: true,
@@ -226,7 +227,12 @@ const Optics = (() => {
     const n = V(Math.sin(yaw) * Math.cos(pitch), Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch));
     const u = unit(cross(n, up)),
       w = cross(u, n);
-    const radius = settings.type === 'Flat' ? Infinity : settings.radius;
+    const radius =
+      settings.type === 'Flat'
+        ? Infinity
+        : settings.type === 'Concave'
+          ? -settings.radius
+          : settings.radius;
     const m = {
       ...center,
       age: s.age,
@@ -310,10 +316,20 @@ const Optics = (() => {
       p.z + ((c.l / 2 - p.y) * d.z) / d.y >= c.deck
     );
   }
+  // Side glass is a rounded rectangle (sixth-order superellipse) in the
+  // tangent plane. Use this same mask for ray visibility and flux.
+  function onGlass(m, u, v) {
+    const a = Math.abs((2 * u) / m.width),
+      b = Math.abs((2 * v) / m.height);
+    return m.side ? a ** 6 + b ** 6 <= 1 + 1e-8 : Math.max(a, b) <= 1 + 1e-8;
+  }
   function surface(m, u, v) {
-    const sag = m.origin ? -(u * u + v * v) / (m.radius + Math.sqrt(m.radius ** 2 - u * u - v * v)) : 0;
+    const r2 = u * u + v * v;
+    const sag = m.origin
+      ? (-Math.sign(m.radius) * r2) / (Math.abs(m.radius) + Math.sqrt(m.radius ** 2 - r2))
+      : 0;
     const p = add(add(add(m.center, m.u, u), m.w, v), m.n, sag);
-    const n = m.origin ? unit(sub(p, m.origin)) : m.n;
+    const n = m.origin ? unit(m.radius < 0 ? sub(m.origin, p) : sub(p, m.origin)) : m.n;
     return { p, n };
   }
   // Backward ray from eye via a physical point on a flat or spherical mirror.
@@ -323,13 +339,93 @@ const Optics = (() => {
       cos = dot(e, n);
     const d = sub(V(2 * cos * n.x, 2 * cos * n.y, 2 * cos * n.z), e);
     const facing = cos > 0 && d.y > 0;
-    const open = facing && clear(m, p, d);
-    const body = !!(m.side && !open && facing && throughWindow(m, p));
-    return { p, d, n, open, body };
+    const clipped = !onGlass(m, u, v);
+    const open = !clipped && facing && clear(m, p, d);
+    const body = !!(!clipped && m.side && !open && facing && throughWindow(m, p));
+    return { p, d, n, open, body, clipped };
+  }
+  // Isolate every real zero on the cap, including tangent roots. The zeros of
+  // the derivative split this low-degree polynomial into monotone intervals.
+  function roots(a, lo, hi) {
+    const degree = a.length - 1;
+    if (degree === 1) {
+      const t = -a[0] / a[1];
+      return t >= lo && t <= hi ? [t] : [];
+    }
+    const at = (t) => {
+      let sum = a[degree];
+      for (let i = degree - 1; i >= 0; i--) sum = sum * t + a[i];
+      return sum;
+    };
+    const cuts = [
+      lo,
+      ...roots(
+        a.slice(1).map((v, i) => v * (i + 1)),
+        lo,
+        hi,
+      ),
+      hi,
+    ];
+    const tolerance = Math.max(...a.map(Math.abs)) * 1e-13;
+    const result = [];
+    for (let j = 0; j < cuts.length; j++) {
+      let x = cuts[j],
+        fx = at(x);
+      if (Math.abs(fx) <= tolerance) result.push(x);
+      if (j === 0 || fx * at(cuts[j - 1]) >= 0) continue;
+      let left = cuts[j - 1],
+        right = x;
+      for (let i = 0; i < 39; i++) {
+        const mid = (left + right) / 2;
+        if (fx * at(mid) > 0) right = mid;
+        else left = mid;
+      }
+      result.push((left + right) / 2);
+    }
+    return result;
+  }
+  function concaveHit(m, source, exit) {
+    // The eye, source and sphere center define the plane of reflection.
+    // Its great circle can intersect the glass in more than one valid path.
+    const R = -m.radius,
+      A = sub(m.eye, m.origin),
+      B = sub(source, m.origin);
+    let axis = cross(A, B);
+    if (len(axis) < 1e-12) axis = cross(len(A) > 1e-10 ? A : B, m.n);
+    axis = len(axis) > 1e-12 ? unit(axis) : m.u;
+    const separation = dot(axis, m.n);
+    const q = (m.width * m.width + m.height * m.height) / (4 * R * R);
+    if (separation * separation > q + 1e-12) return null;
+    const n0 = unit(add(m.n, axis, -separation)),
+      t = cross(axis, n0);
+    const ax = dot(A, n0),
+      ay = dot(A, t),
+      bx = dot(B, n0),
+      by = dot(B, t);
+    // Zero sum of the signed incidence and reflection tangents, in
+    // tan(theta/2) coordinates measured from the closest cap normal.
+    const a = R * (ay + by),
+      b = -R * (ax + bx),
+      c = ay * bx + ax * by,
+      d = ay * by - ax * bx;
+    const bound =
+      Math.sqrt(Math.max(0, q - separation ** 2)) / (Math.sqrt(1 - separation ** 2) + Math.sqrt(1 - q)) +
+      1e-10;
+    const eq = [a + c, 2 * b + 4 * d, -6 * c, 2 * b - 4 * d, c - a];
+    for (const x of roots(eq, -bound, bound)) {
+      const n = add(V(0, 0, 0), n0, (1 - x * x) / (1 + x * x));
+      const normal = add(n, t, (2 * x) / (1 + x * x)),
+        p = add(m.origin, normal, -R);
+      const hit = validatedHit(m, source, p, normal);
+      if (hit && dot(hit.d, normal) > 0 && (exit === undefined || opening(m, p, hit.d) === exit))
+        return hit;
+    }
+    return null;
   }
   // The specular point on a convex sphere lies in the plane through its center,
   // eye and source. Bisect the visible arc where tangential components cancel.
-  function specular(m, source) {
+  function specular(m, source, exit) {
+    if (m.radius < 0) return concaveHit(m, source, exit);
     let p,
       n = m.n;
     const eye = m.eye;
@@ -371,10 +467,14 @@ const Optics = (() => {
       if (dot(n, m.n) <= 0) return null;
       p = add(m.origin, n, R);
     }
+    return validatedHit(m, source, p, n);
+  }
+  function validatedHit(m, source, p, n) {
+    const eye = m.eye;
     const dp = sub(p, m.center),
       u = dot(dp, m.u),
       v = dot(dp, m.w);
-    if (Math.abs(u) > m.width / 2 + 1e-9 || Math.abs(v) > m.height / 2 + 1e-9) return null;
+    if (!onGlass(m, u, v)) return null;
     const e = unit(sub(eye, p)),
       d = unit(sub(source, p)),
       cos = dot(e, n);
@@ -390,14 +490,173 @@ const Optics = (() => {
     const { de, ds, cos } = hit,
       k = 1 / de + 1 / ds,
       q = (2 * cos) / R;
-    return (cos * cos) / (de * de * ds * ds * (k + q) * (k * cos * cos + q));
+    return (cos * cos) / Math.abs(de * de * ds * ds * (k + q) * (k * cos * cos + q));
   }
   // CIE 146 general disability glare equation. Angle in degrees from the forward task.
   function scatter(angle, age, p) {
     if (angle <= 0.1 || angle >= 100) return null;
     return 10 / angle ** 3 + (5 / angle ** 2 + (0.1 * p) / angle) * (1 + (age / 62.5) ** 4) + 0.0025 * p;
   }
+  // Bin contributions in glass coordinates using the same samples that
+  // survive the final exposure refinement. Empty cells contribute no lux.
+  function depositEye(bins, m, u, v, lux) {
+    const i = clamp(Math.floor((u / m.width + 0.5) * 36), 0, 35);
+    const j = clamp(Math.floor((0.5 - v / m.height) * 16), 0, 15);
+    bins[j * 36 + i] += lux === null ? NaN : lux;
+  }
+  function eyeMap(m) {
+    const cells = new Float64Array(36 * 16);
+    for (const path of m.paths) {
+      if (path.unresolved) {
+        cells.fill(NaN);
+        break;
+      }
+      if (path.bins) for (let i = 0; i < cells.length; i++) cells[i] += path.bins[i];
+    }
+    return { width: 36, height: 16, cells, lux: m.lux };
+  }
+  // Integrate radiance over the apparent solid angle of the illuminated
+  // glass. This remains finite at a focus and includes every image of a lamp.
+  // Project triangles to the finite emitting rectangle and clip in glass
+  // coordinates, so a small lamp image need not contain a grid center.
+  function apertureIntegral(m, l, nx, nz) {
+    const bins = m.recordEye ? new Float64Array(36 * 16) : null;
+    let lux = 0,
+      veil = 0,
+      area = 0,
+      missing = false,
+      valid = true,
+      hit = null,
+      nearest = Infinity;
+    const hw = lampW / 2,
+      hh = lampH / 2;
+    const sample = (u, v) => {
+      const { p, d, open } = ray(m, u, v),
+        dy = l.y - p.y;
+      const x = (p.x - l.x) * d.y + dy * d.x,
+        z = (p.z - l.z) * d.y + dy * d.z;
+      // Homogeneous half-planes avoid division by nearly horizontal depth.
+      return { u, v, open, edges: [d.y * hw + x, d.y * hw - x, d.y * hh + z, d.y * hh - z, dy] };
+    };
+    function accumulate(u, v, weight) {
+      const { p, d, n, open } = ray(m, u, v);
+      if (!open || l.y <= p.y) return;
+      const ds = (l.y - p.y) / d.y,
+        source = add(p, d, ds);
+      const x = source.x - l.x,
+        z = source.z - l.z;
+      if (Math.abs(x) > hw || Math.abs(z) > hh) return;
+      const e = unit(sub(m.eye, p)),
+        de = len(sub(m.eye, p)),
+        cos = dot(e, n);
+      const I = candela(l, -d.x, -d.y, -d.z);
+      if (x * x + z * z < nearest) {
+        nearest = x * x + z * z;
+        hit = { p, n, e, d, cos, u, v, de, ds, source, I };
+      }
+      area += weight;
+      if (I === null) {
+        if (bins) depositEye(bins, m, u, v, null);
+        missing = true;
+        return;
+      }
+      const solidAngle = (weight * cos) / (dot(m.n, n) * de * de);
+      const intensity = (I * m.rho * m.tau) / (lampW * lampH * d.y);
+      const part = intensity * solidAngle * Math.max(0, e.y);
+      lux += part;
+      if (bins) depositEye(bins, m, u, v, part);
+      if (part > 0) {
+        const w = scatter(Math.acos(clamp(e.y, -1, 1)) / rad, m.age, m.pigment);
+        if (w === null) valid = false;
+        else veil += part * w;
+      }
+    }
+    function triangle(a, b, c) {
+      let vertices = [a, b, c];
+      for (let k = 0; k < 5; k++) {
+        const output = [];
+        let prev = vertices.at(-1);
+        for (const p of vertices) {
+          const f = p.edges[k],
+            g = prev.edges[k];
+          if (f < 0 !== g < 0) {
+            const t = g / (g - f);
+            output.push({
+              u: prev.u + t * (p.u - prev.u),
+              v: prev.v + t * (p.v - prev.v),
+              edges: prev.edges.map((v, i) => v + t * (p.edges[i] - v)),
+            });
+          }
+          if (f >= 0) output.push(p);
+          prev = p;
+        }
+        if (output.length < 3) return;
+        vertices = output;
+      }
+      const origin = vertices[0];
+      for (let k = 2; k < vertices.length; k++) {
+        const p = vertices[k - 1],
+          q = vertices[k];
+        const da =
+          Math.abs((p.u - origin.u) * (q.v - origin.v) - (p.v - origin.v) * (q.u - origin.u)) / 2;
+        if (da > 0) accumulate((origin.u + p.u + q.u) / 3, (origin.v + p.v + q.v) / 3, da);
+      }
+    }
+    function tile(a, b, c, d, level) {
+      // Allow for curvature between the corners before discarding a tile.
+      const span = (b.u - a.u) ** 2 + (d.v - a.v) ** 2;
+      const margin = span * curvature;
+      let inside = a.open && b.open && c.open && d.open;
+      for (let k = 0; k < 5; k++) {
+        const A = a.edges[k],
+          B = b.edges[k],
+          C = c.edges[k],
+          D = d.edges[k];
+        if (Math.max(A, B, C, D) < -margin) return;
+        if (Math.min(A, B, C, D) < margin) inside = false;
+      }
+      const u = (a.u + b.u) / 2,
+        v = (a.v + d.v) / 2;
+      if (inside && level >= 1) {
+        accumulate(u, v, (b.u - a.u) * (d.v - a.v));
+        return;
+      }
+      if (level === depth) {
+        triangle(a, b, c);
+        triangle(a, c, d);
+        return;
+      }
+      const ab = sample(u, a.v),
+        bc = sample(b.u, v),
+        cd = sample(u, d.v),
+        da = sample(a.u, v),
+        mid = sample(u, v);
+      tile(a, ab, mid, da, level + 1);
+      tile(ab, b, bc, mid, level + 1);
+      tile(mid, bc, c, cd, level + 1);
+      tile(da, mid, cd, d, level + 1);
+    }
+    const depth = Math.max(2, Math.ceil(Math.log2(Math.max(nx / 6, nz / 4))));
+    const curvature =
+      (1 + Math.abs(l.y - m.y)) * (1 / m.radius ** 2 + 1 / len(sub(m.eye, m.center)) ** 2);
+    const row = (j) =>
+      Array.from({ length: 13 }, (_, i) => sample((i / 12 - 0.5) * m.width, (j / 8 - 0.5) * m.height));
+    let lower = row(0);
+    for (let j = 1; j <= 8; j++) {
+      const upper = row(j);
+      for (let i = 0; i < 12; i++) tile(lower[i], lower[i + 1], upper[i + 1], upper[i], 0);
+      lower = upper;
+    }
+    return {
+      bins,
+      lux: missing ? null : lux,
+      veil: missing || !valid ? null : veil,
+      hit,
+      glassFraction: area / (m.width * m.height),
+    };
+  }
   function integrate(m, l, nx = 24, nz = 12) {
+    if (m.radius < 0) return apertureIntegral(m, l, nx, nz);
     let sum = 0,
       veil = 0,
       valid = true,
@@ -405,6 +664,7 @@ const Optics = (() => {
       unknown = 0,
       representative = null,
       nearest = Infinity;
+    const bins = m.recordEye ? new Float64Array(36 * 16) : null;
     // Uniform aperture quadrature. Intensity is cd for the whole lamp.
     for (let j = 0; j < nz; j++)
       for (let i = 0; i < nx; i++) {
@@ -416,6 +676,7 @@ const Optics = (() => {
         count++;
         const I = candela(l, -hit.d.x, -hit.d.y, -hit.d.z);
         const lux = I === null ? null : I * spread(hit, m.radius) * Math.max(0, hit.e.y) * m.rho * m.tau;
+        if (bins) depositEye(bins, m, hit.u, hit.v, lux === null ? null : lux / (nx * nz));
         if (lux === null) unknown++;
         else {
           sum += lux;
@@ -433,6 +694,7 @@ const Optics = (() => {
     return {
       lux: unknown ? null : sum / (nx * nz),
       veil: unknown || !valid ? null : veil / (nx * nz),
+      bins,
       fraction: count / (nx * nz),
       hit: representative,
     };
@@ -449,6 +711,7 @@ const Optics = (() => {
   }
   function exposure(m, lamps) {
     m.paths = lamps.map((l) => {
+      if (m.radius < 0) return apertureIntegral(m, l, 48, 24);
       const initial = integrate(m, l);
       if (initial.fraction > 0 && initial.fraction < 1) return integrate(m, l, 48, 24);
       if (!crossesEdge(m, l, initial.fraction === 1)) return initial;
@@ -484,7 +747,10 @@ const Optics = (() => {
     let sum = 0;
     for (let i = 0; i < nu; i++)
       for (let j = 0; j < nv; j++) {
-        const { p, n } = surface(m, m.width * ((i + 0.5) / nu - 0.5), m.height * ((j + 0.5) / nv - 0.5));
+        const u = m.width * ((i + 0.5) / nu - 0.5),
+          v = m.height * ((j + 0.5) / nv - 0.5);
+        if (!onGlass(m, u, v)) continue;
+        const { p, n } = surface(m, u, v);
         const areaFactor = 1 / dot(n, m.n);
         let local = 0;
         for (const { lamp, x, z } of sources) {
@@ -529,6 +795,7 @@ const Optics = (() => {
       car = vehicles[s.vehicle];
     const views = s.mirrors.map((_, i) => {
       const m = mirror(s, i);
+      if (s.layers.reflections && s.layers.eyeLight) m.recordEye = true;
       exposure(m, lamps);
       m.centered = sees(m, s.offset, s.behind, s.slice);
       return m;
@@ -556,6 +823,7 @@ const Optics = (() => {
     candela,
     mirror,
     opening,
+    surface,
     ray,
     specular,
     sees,
@@ -565,6 +833,7 @@ const Optics = (() => {
     exposure,
     reflectedFlux,
     reflectionMap,
+    eyeMap,
     totalFlux,
     evaluate,
     lampW,

@@ -94,7 +94,10 @@
       r = Optics.evaluate(p),
       m = r.views[i],
       settings = trial.mirrors[i];
-    $('#cue').textContent = hints[stage];
+    $('#cue').textContent =
+      m.radius < 0 && m.side
+        ? 'Experimental concave glass can reverse the view. The cue looks for a small visible strip of your car anywhere along the horizontal centerline.'
+        : hints[stage];
     $('#pose').hidden = i === 1;
     $('#pose').textContent = lean ? 'Compare seated' : 'Return to lean';
     $('#poseLabel').textContent =

@@ -43,7 +43,10 @@ const BodyReflection = (() => {
     const dist = Optics.len(Optics.sub(m.eye, center.p));
     // Exact for plane glass. For a spherical mirror use the paraxial virtual
     // distance and reproject the surface hit to compensate for parallax.
-    const eye = Optics.add(center.p, center.d, -dist / (1 + (2 * dist) / m.radius));
+    // A concave mirror can have multiple images and no single virtual eye.
+    // Sample its trim from the pivot and project using each actual ray.
+    const eye =
+      m.radius < 0 ? center.p : Optics.add(center.p, center.d, -dist / (1 + (2 * dist) / m.radius));
     const key = [s.following, s.behind, s.offset, eye.x, eye.y, eye.z].join('/');
     if (cache[m.i]?.key === key) return cache[m.i];
     camera.position.set(eye.x - s.offset, eye.z, eye.y - s.behind);

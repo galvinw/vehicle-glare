@@ -1,8 +1,8 @@
 importScripts(
   'photometry.js',
-  'model.js?v=body1',
-  'trace.js?v=body1',
-  'fit.js?v=cars1',
+  'model.js?v=curve2',
+  'trace.js?v=curve2',
+  'fit.js?v=curve2',
   'optimize.js?v=cars1',
 );
 self.onmessage = ({ data }) => {
