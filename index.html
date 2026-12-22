@@ -446,7 +446,9 @@
       <p>
         Driver places the camera at the modeled eye. Select a mirror to look at its reflection or choose
         Face road for the windshield view. Only the eye controls move the driver. The body, dashboard and
-        street are approximations. The optics use the model’s window openings and mirror surfaces.
+        street are approximations. The optics use the model’s window openings and mirror surfaces. Curved
+        mirrors approximate the vehicle’s appearance from a virtual viewpoint. Lamp brightness uses the
+        individual reflected rays.
       </p>
       <p>
         Headlight glow in the mirrors follows the visible emitting area and reflected brightness. The
@@ -500,17 +502,18 @@
       >
     </dialog>
     <script src="photometry.js?v=cars1"></script>
-    <script src="model.js?v=cars1"></script>
-    <script src="trace.js?v=cars1"></script>
+    <script src="model.js?v=body1"></script>
+    <script src="trace.js?v=body1"></script>
     <script src="art.js?v=cars1"></script>
-    <script src="scene.js?v=cars1"></script>
+    <script src="scene.js?v=body1"></script>
     <script src="fit.js?v=cars1"></script>
     <script src="vendor/engine.js"></script>
-    <script src="vehicles.js?v=cars1"></script>
-    <script src="spatial.js?v=cars1"></script>
-    <script src="app.js?v=cars1"></script>
+    <script src="vehicles.js?v=body1"></script>
+    <script src="reflection.js?v=body1"></script>
+    <script src="spatial.js?v=body1"></script>
+    <script src="app.js?v=body1"></script>
     <script src="guide.js?v=cars1"></script>
     <script src="optimize.js?v=cars1"></script>
-    <script src="solver-ui.js?v=cars1"></script>
+    <script src="solver-ui.js?v=body1"></script>
   </body>
 </html>

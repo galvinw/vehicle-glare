@@ -516,7 +516,7 @@ const Trace = ((Optics) => {
   }
   // A material-color display of the first hit. Only light measurements are in SI units.
   // Geometry sampling is independent of screen DPI and canvas size.
-  function image(s, r, m) {
+  function image(s, r, m, appearance = null) {
     const { width, height, rays } = cache(m),
       boxes = geometry(s),
       body = Optics.vehicles[s.following];
@@ -535,8 +535,25 @@ const Trace = ((Optics) => {
         data[k + 2] = rgb[2] * scale;
         continue;
       }
-      const { d } = q,
-        obj = hitCar(q, boxes, s);
+      const { d } = q;
+      let obj = hitCar(q, boxes, s);
+      if (appearance && obj?.face !== 4) {
+        const near = Math.max(0, (boxes[0][2] - q.p.y) / d.y);
+        const far = (boxes[0][3] - q.p.y) / d.y;
+        const l = q.p.x + d.x * near - s.offset,
+          h = q.p.x + d.x * far - s.offset;
+        if (far > 0 && Math.min(l, h) < body.span / 2 + 0.06 && Math.max(l, h) > -body.span / 2 - 0.06) {
+          const pixel = appearance.sample(q, obj ? obj.depth : near);
+          if (pixel >= 0) {
+            count++;
+            for (let channel = 0; channel < 3; channel++)
+              data[k + channel] = appearance.pixels[pixel + channel] * scale;
+            continue;
+          }
+        }
+        // Empty areas of the rendered silhouette reveal the road behind it.
+        obj = null;
+      }
       let red = 0,
         green = 0,
         blue = 0;
@@ -640,9 +657,15 @@ const Trace = ((Optics) => {
             ? 23 + 15 * noise(q.x, y)
             : pavement(q.x, q.y, q.road);
         const extra = 20 * Math.log1p(light);
-        red = f + extra;
-        green = f + 6 + extra * 0.88;
-        blue = f + 16 + extra * 0.63;
+        // Soft contact shadow under the following vehicle, in road coordinates.
+        const edge = Math.max(
+          Math.abs(q.x - s.offset) - body.w / 2,
+          Math.abs(q.y - s.behind) - body.l / 2,
+        );
+        const shade = 0.34 + 0.66 * clamp((edge + 0.1) / 0.3, 0, 1);
+        red = (f + extra) * shade;
+        green = (f + 6 + extra * 0.88) * shade;
+        blue = (f + 16 + extra * 0.63) * shade;
       } else {
         [red, green, blue] = q.sky;
       }

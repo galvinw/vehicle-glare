@@ -102,12 +102,12 @@ test('Additive illuminance, source scaling, geometry, day and night reflectance 
     r.lux,
     r.views.flatMap((view) => view.paths).reduce((v, p) => v + p.lux, 0),
   );
-  close(r.lux, 2.02475, 0.00001);
+  close(r.lux, 1.67142, 0.00001);
   // Isolate the interior path to verify its transmittance and night mode.
   s.mirrors[0].angle = s.mirrors[2].angle = 6;
   const center = m.paths[0].lux + m.paths[1].lux;
   close(evaluate(s).lux, center);
-  close(center, 1.90219, 0.00001);
+  close(center, 1.54886, 0.00001);
   s.glass = 40;
   close(evaluate(s).lux, center / 2);
   s.outputScale = 200;
@@ -289,7 +289,7 @@ test('All 45 endpoint and intermediate views have full image coverage along all 
 });
 test('At large swivel, an unobstructed interior view through side glass is reciprocal', () => {
   const s = defaults();
-  s.mirrors[1].angle = 25;
+  s.mirrors[1].angle = 23;
   const m = mirror(s, 1),
     q = ray(m, 0, 0);
   assert.ok(q.open);
@@ -398,9 +398,9 @@ test('visible headlight cores and halos respond to the beam and mirror dimming',
 const Optimizer = require('./optimize.js');
 test('a thin strip of headlight between quadrature centers cannot win as zero exposure', () => {
   const s = defaults();
-  s.height = 0.67;
+  s.height = 0.66;
   s.mirrors[0].angle = s.mirrors[2].angle = 6;
-  Object.assign(s.mirrors[1], { angle: -6.8, tilt: 1.2 });
+  Object.assign(s.mirrors[1], { angle: -6, tilt: -2.5 });
   const m = mirror(s, 1),
     l = emitters(s)[0];
   assert.equal(integrate(m, l).fraction, 0);
@@ -640,4 +640,80 @@ test('Reflected light maps integrate to the solver flux and preserve unknowns an
   const off = O.reflectionMap(m, emitters(s));
   assert.equal(off.flux, 0);
   assert.ok(off.cells.every((n) => n === 0));
+});
+
+// Exercise the same bundled mesh constructors as the browser without a GPU.
+// The stub provides only the drawing operations used by decorative textures.
+test('Vehicle shells have finite meshes, a grounded chassis and an interior mirror below the windshield', () => {
+  const fs = require('node:fs'),
+    vm = require('node:vm'),
+    path = require('node:path');
+  const source = (file) => fs.readFileSync(path.join(__dirname, file), 'utf8');
+  const noop = () => {};
+  const ctx = { console, AbortController };
+  vm.runInNewContext(source('vendor/engine.js'), ctx);
+  ctx.document = {
+    createElement: () => ({ getContext: () => new Proxy({}, { get: (obj, key) => obj[key] ?? noop }) }),
+  };
+  vm.runInNewContext(source('vehicles.js') + '; globalThis.build=Vehicles;', ctx);
+  for (const type of Object.keys(vehicles)) {
+    const s = defaults();
+    O.selectVehicle(s, 'vehicle', type);
+    const v = vehicles[type],
+      m = mirror(s, 1),
+      ceiling = ctx.build.roofProfile(v, type);
+    for (const i of [-1, 1])
+      for (const j of [-1, 1]) {
+        const p = ray(m, (i * m.width) / 2, (j * m.height) / 2).p;
+        assert.ok(ceiling(0.5 + p.y / v.l) > p.z + 0.01, type + ' interior mirror fits in the cabin');
+      }
+    for (const following of [false, true]) {
+      const assembly = ctx.build.car(v, type, following);
+      const [x, y, z] = assembly.anchor;
+      close(x, 0);
+      close(y + 0.005, ceiling(0.5 + z / v.l));
+      assert.ok(z < m.y && y > m.z);
+      assembly.group.updateMatrixWorld(true);
+      let front = Infinity,
+        rear = -Infinity,
+        top = -Infinity,
+        bottom = Infinity;
+      const point = new ctx.Engine.Vector3();
+      assembly.group.traverse((n) => {
+        if (!n.geometry || n.parent === assembly.shadows) return;
+        const { position, normal } = n.geometry.attributes;
+        for (let i = 0; i < position.count; i++) {
+          point.fromBufferAttribute(position, i).applyMatrix4(n.matrixWorld);
+          if (
+            !Number.isFinite(
+              point.x + point.y + point.z + normal.getX(i) + normal.getY(i) + normal.getZ(i),
+            )
+          )
+            assert.fail('Non-finite geometry in ' + type);
+          bottom = Math.min(bottom, point.y);
+          top = Math.max(top, point.y);
+          front = Math.min(front, point.z);
+          rear = Math.max(rear, point.z);
+        }
+      });
+      close(bottom, 0, 0.003);
+      close(top, v.roof, 0.035);
+      close(front, -v.l / 2, 0.065);
+      close(rear, v.l / 2, 0.065);
+      ctx.build.dispose(assembly.group);
+    }
+  }
+});
+test('Changing body shading preserves the photometric lamp mask', () => {
+  const s = defaults(),
+    r = evaluate(s),
+    m = r.views[1];
+  const a = T.image(s, r, m),
+    b = T.image(s, r, m, { pixels: [40, 30, 20, 255], sample: () => 0 });
+  for (const { hit } of m.paths) {
+    const i = Math.floor((0.5 + hit.u / m.width) * a.width);
+    const j = Math.floor((0.5 - hit.v / m.height) * a.height);
+    const offset = 4 * (i + j * a.width);
+    assert.deepEqual(a.data.slice(offset, offset + 4), b.data.slice(offset, offset + 4));
+  }
 });

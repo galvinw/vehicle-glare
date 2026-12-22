@@ -56,6 +56,7 @@ function vehicleInfo(role, car, views) {
   const calculated = own
     ? [
         ['Between side glass centers', car.pivotX * 2],
+        ['Interior mirror ahead of eye', car.l * car.insideFraction - 0.23],
         ...views.map((m, i) => [
           'Eye to ' + ['left', 'center', 'right'][i] + ' mirror',
           Optics.len(Optics.sub(m.eye, m.center)),
@@ -83,7 +84,7 @@ function vehicleInfo(role, car, views) {
  <b>${s[role] === 'Sedan' ? 'Passenger car' : 'Light truck'} averages</b>${rows(data)}
  ${own ? report03 + '<br>' : ''}${report05}
  <b>Simulation estimates</b>${rows(calculated)}
- <p>${own ? 'Each side pivot sits halfway between the body edge and mirror tip. Eye distances run to the glass centers and update with your seat position.' : 'Lamp spacing is 75% of body width, rounded to a centimeter. All presets use the same sample beam. Changing vehicle resets lamp height.'}</p>
+ <p>${own ? 'Each side pivot sits halfway between the body edge and mirror tip. The interior mount is estimated to fit the windshield. Eye distances run to the glass centers and update with your seat position.' : 'Lamp spacing is 75% of body width, rounded to a centimeter. All presets use the same sample beam. Changing vehicle resets lamp height.'}</p>
  <p>The class averages and modeled positions are approximate. Use measurements from your vehicle when available.</p>`;
 }
 function reflectionLayer(r) {

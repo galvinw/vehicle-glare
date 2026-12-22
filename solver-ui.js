@@ -236,7 +236,7 @@
     if (cached?.key === JSON.stringify(base)) return done(cached.result);
     if (location.protocol === 'file:' || !window.Worker) return setTimeout(fallback, 40);
     try {
-      run = new Worker('solve-worker.js?v=cars1');
+      run = new Worker('solve-worker.js?v=body1');
       run.onmessage = ({ data }) => {
         if (data.result) {
           stop();

@@ -35,6 +35,7 @@ const Optics = (() => {
     Sedan: {
       ...carClass,
       name: 'Tesla Model 3 RWD',
+      insideFraction: 0.12,
       w: 1.85,
       l: 4.72,
       roof: 1.44,
@@ -53,6 +54,7 @@ const Optics = (() => {
     SUV: {
       ...truckClass,
       name: '2025 Ford Explorer Active',
+      insideFraction: 0.14,
       w: 78.9 * inch,
       l: 198.7 * inch,
       roof: 69.6 * inch,
@@ -71,6 +73,7 @@ const Optics = (() => {
     Pickup: {
       ...truckClass,
       name: '2025 Ford F-150 Lightning',
+      insideFraction: 0.15,
       w: 80 * inch,
       l: 232.7 * inch,
       roof: 78.5 * inch,
@@ -208,7 +211,7 @@ const Optics = (() => {
       side = i - 1;
     const center = V(
       side * car.pivotX,
-      side ? -0.23 - car.sideAhead : -car.l * 0.225,
+      side ? -0.23 - car.sideAhead : -car.l * car.insideFraction,
       side ? car.sideHeight : car.insideHeight,
     );
     const eye = V(s.eyeX, -0.23, s.eyeHeight);
@@ -394,7 +397,7 @@ const Optics = (() => {
     if (angle <= 0.1 || angle >= 100) return null;
     return 10 / angle ** 3 + (5 / angle ** 2 + (0.1 * p) / angle) * (1 + (age / 62.5) ** 4) + 0.0025 * p;
   }
-  function integrate(m, l, nx = 16, nz = 8) {
+  function integrate(m, l, nx = 24, nz = 12) {
     let sum = 0,
       veil = 0,
       valid = true,

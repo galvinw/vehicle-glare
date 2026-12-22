@@ -165,19 +165,38 @@ const Spatial =
           const lip = perimeter.map((p) => p.map((x, i) => x + 0.04 * (x - xyz(m.center)[i])));
           grid(overlays, rim, [perimeter, lip]);
           grid(overlays, dark, [lip, back]);
-          grid(overlays, dark, [back, back.map(() => xyz(Optics.add(m.center, m.n, -0.044)))]);
+          // Taper the painted housing around the fixed optical aperture.
+          const center = xyz(m.center),
+            normal = xyz(m.n);
+          const cap = back.map((p) =>
+            p.map((x, i) => center[i] + (x - center[i]) * 1.09 - 0.004 * normal[i]),
+          );
+          grid(overlays, dark, [back, cap]);
+          const shell = Array.from({ length: 13 }, (_, i) => {
+            const angle = (i * Math.PI) / 24;
+            return cap.map((p) =>
+              p.map(
+                (x, k) =>
+                  center[k] +
+                  (x - center[k] + 0.036 * normal[k]) * Math.cos(angle) -
+                  normal[k] * (0.036 + (m.side ? 0.067 : 0.008) * Math.sin(angle)),
+              ),
+            );
+          });
+          grid(overlays, m.side ? paint(0xc5cfdb, { shininess: 88 }) : dark, shell);
           const mount = m.side
             ? [m.side * (m.car.w / 2 - 0.072), m.car.sideHeight - 0.16, m.y - 0.036]
-            : [0, m.car.roof - 0.023, -m.car.l * 0.206];
+            : model.anchor;
           const stem = Optics.add(
             Optics.add(m.center, m.n, -0.023),
             m.w,
             (m.side ? -1 : 1) * m.height * 0.48,
           );
-          const elbow = [stem.x, stem.z + (m.side ? -0.055 : 0.03), stem.y];
+          const elbow = [stem.x, stem.z + (m.side ? -0.055 : 0.004), stem.y];
           const rod = m.side ? 0.018 : 0.009;
           bar(overlays, dark, xyz(stem), elbow, rod);
           bar(overlays, dark, elbow, mount, rod);
+          if (!m.side) box(overlays, dark, ...mount, 0.079, 0.041, 0.035, 0.016);
           mesh(overlays, new T.SphereGeometry(rod, 10, 8), dark, ...elbow);
           if (!active || seated() || !settings.layers.coverage) return;
           const { faces, lines } = envelope(m, samples, Math.max(12, settings.behind + 3));
@@ -325,7 +344,6 @@ const Spatial =
           }
           follower.group.position.set(s.offset, 0, s.behind);
           const cut = by('xray').checked && !seated();
-          model.panelBody.visible = !seated();
           model.cabin.visible = seated();
           model.shell.traverse((n) => {
             if (!n.material) return;

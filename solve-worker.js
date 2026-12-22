@@ -1,7 +1,7 @@
 importScripts(
   'photometry.js',
-  'model.js?v=cars1',
-  'trace.js?v=cars1',
+  'model.js?v=body1',
+  'trace.js?v=body1',
   'fit.js?v=cars1',
   'optimize.js?v=cars1',
 );

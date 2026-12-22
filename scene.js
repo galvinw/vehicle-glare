@@ -344,7 +344,7 @@ const Render = (() => {
     };
   }
   function preview(canvas, s, r, m) {
-    const { width, height, data, visible } = Trace.image(s, r, m);
+    const { width, height, data, visible } = Trace.image(s, r, m, BodyReflection.view(s, r, m));
     canvas.width = width;
     canvas.height = height;
     canvas.getContext('2d').putImageData(new ImageData(data, width, height), 0, 0);
