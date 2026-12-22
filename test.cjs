@@ -463,11 +463,98 @@ test('unsupported beam angles are never scored as zero in low glare mode', () =>
   s.pitch = -8;
   const result = Optimizer.solve(s);
   assert.equal(result.current.lux, null);
+  for (const mode of [result.prevent, result.dimmed])
+    assert.ok(Object.values(mode).every((r) => r === null));
   for (const row of Object.values(result.low))
     if (row) {
       const trial = evaluate(Optimizer.apply(s, row));
       assert.ok(Number.isFinite(row.lux));
       assert.equal(trial.lux, row.lux);
       if (!row.lux) assert.ok(trial.views.every((m) => m.paths.every((p) => p.fraction === 0)));
+    }
+});
+
+test('flux at the glass agrees with projected area and inverse square for a centered sample', () => {
+  const s = defaults(),
+    m = mirror(s, 1),
+    l = emitters(s)[0];
+  const d = sub(l, m.center),
+    r = len(d);
+  const cd = O.candela(l, -d.x, -d.y, -d.z);
+  const expected = (cd * (dot(m.n, d) / r) * m.width * m.height * m.rho * m.tau) / (r * r);
+  assert.ok(expected > 0);
+  close(O.reflectedFlux(m, [l], 1, 1, 1, 1), expected);
+});
+test('reflected flux is observer independent and scales with window loss, output and reflectance', () => {
+  const s = defaults(),
+    lamps = emitters(s);
+  const flux = O.totalFlux(s);
+  assert.ok(flux > 0);
+  close(O.totalFlux({ ...s, eyeX: 0.19, eyeHeight: 1.3 }), flux);
+  close(O.totalFlux({ ...s, outputScale: 50 }), flux * 0.5);
+  const dark = { ...s, glass: 40 };
+  for (const i of [0, 1, 2]) {
+    const a = O.reflectedFlux(mirror(s, i), lamps);
+    const b = O.reflectedFlux(mirror(dark, i), lamps);
+    assert.ok(a > 0);
+    close(b, i === 1 ? a / 2 : a);
+  }
+  s.mirrors.forEach((m) => (m.dim = true));
+  close(O.totalFlux(s), flux * 0.05);
+  assert.equal(O.totalFlux({ ...s, beam: 0 }), 0);
+  assert.equal(O.totalFlux({ ...s, pitch: -8 }), null);
+});
+test('combined search enforces both light limits, coverage and explicit dimming permissions', () => {
+  const s = defaults(),
+    before = structuredClone(s);
+  const results = Optimizer.solve(s);
+  assert.deepEqual(s, before);
+  const { current, back, prevent, dimmed } = results;
+  assert.equal(current.flux, O.totalFlux(s));
+  for (const mode of [prevent, dimmed]) {
+    assert.ok(mode[95]);
+    for (const goal of Optimizer.retention) {
+      const row = mode[goal];
+      if (!row) continue;
+      const applied = Optimizer.apply(s, row);
+      assert.ok(row.missed <= current.missed);
+      assert.ok(row.rear * 100 >= goal * back.rear);
+      assert.ok(Number.isFinite(row.flux) && row.flux <= current.flux);
+      assert.ok(Number.isFinite(row.lux) && row.lux <= current.lux);
+      close(row.lux, evaluate(applied).lux);
+      close(row.flux, O.totalFlux(applied));
+      if (mode === prevent) assert.ok(applied.mirrors.every((m) => !m.dim));
+    }
+  }
+  assert.ok(prevent[95].lux < current.lux);
+  assert.ok(dimmed[95].flux < 0.1 * current.flux);
+  assert.ok(Optimizer.apply(s, dimmed[95]).mirrors.some((m) => m.dim));
+  // An independent, denser sampling also needs to show a decrease.
+  const dense = (state) => {
+    const r = evaluate(state);
+    return r.views.reduce((sum, m) => sum + O.reflectedFlux(m, r.lamps, 48, 24, 12, 8), 0);
+  };
+  assert.ok(dense(Optimizer.apply(s, prevent[95])) < dense(s));
+});
+test('lights off do not request dimming, and a brighter night setting is never selected', () => {
+  const s = defaults();
+  s.beam = 0;
+  const dark = Optimizer.solve(s);
+  for (const row of Object.values(dark.dimmed))
+    if (row) {
+      assert.equal(row.lux, 0);
+      assert.equal(row.flux, 0);
+      assert.ok(Optimizer.apply(s, row).mirrors.every((m) => !m.dim));
+    }
+  s.beam = 2;
+  s.mirrors[0].night = 95;
+  s.mirrors[2].dim = true;
+  const bright = Optimizer.solve(s);
+  assert.ok(bright.dimmed[95]);
+  for (const row of Object.values(bright.dimmed))
+    if (row) {
+      const trial = Optimizer.apply(s, row);
+      assert.equal(trial.mirrors[0].dim, false);
+      assert.equal(trial.mirrors[2].dim, true);
     }
 });

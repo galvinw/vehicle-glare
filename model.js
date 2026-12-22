@@ -211,11 +211,14 @@ const Optics = (() => {
     return y >= c.window ? 0 : (d.x > 0 ? 1 : -1) * (y < 0.25 ? 1 : 2);
   }
   function clear(m, p, d) {
+    return (!m.side || throughWindow(m, p)) && sourceClear(m, p, d);
+  }
+  // Only the incoming segment matters for flux at the glass.
+  function sourceClear(m, p, d, endY = Infinity) {
     const c = m.car;
     if (m.side) {
       return (
-        throughWindow(m, p) &&
-        m.side * p.x + (Math.min(0, m.side * d.x) * (c.l / 2 - p.y)) / d.y >= c.w / 2
+        m.side * p.x + (Math.min(0, m.side * d.x) * (Math.min(c.l / 2, endY) - p.y)) / d.y >= c.w / 2
       );
     }
     // At large interior yaw angles the first exit may be side glass.
@@ -239,11 +242,15 @@ const Optics = (() => {
       p.z + ((c.l / 2 - p.y) * d.z) / d.y >= c.deck
     );
   }
-  // Backward ray from eye via a physical point on a flat or spherical mirror.
-  function ray(m, u, v) {
+  function surface(m, u, v) {
     const sag = m.origin ? -(u * u + v * v) / (m.radius + Math.sqrt(m.radius ** 2 - u * u - v * v)) : 0;
     const p = add(add(add(m.center, m.u, u), m.w, v), m.n, sag);
     const n = m.origin ? unit(sub(p, m.origin)) : m.n;
+    return { p, n };
+  }
+  // Backward ray from eye via a physical point on a flat or spherical mirror.
+  function ray(m, u, v) {
+    const { p, n } = surface(m, u, v);
     const e = unit(sub(m.eye, p)),
       cos = dot(e, n);
     const d = sub(V(2 * cos * n.x, 2 * cos * n.y, 2 * cos * n.z), e);
@@ -385,6 +392,51 @@ const Optics = (() => {
     m.lux = m.paths.some((p) => p.lux === null) ? null : m.paths.reduce((sum, p) => sum + p.lux, 0);
     return m.lux;
   }
+  // Luminous flux reflected across the entire aperture in all directions.
+  // Integrate incident illuminance times true surface area and reflectance.
+  // Only an interior mirror receives the light through a modeled window.
+  function reflectedFlux(m, lamps, nu = 18, nv = 8, nx = 6, nz = 3) {
+    const sources = [];
+    for (const lamp of lamps) {
+      if (!lamp.beam || !lamp.gain) continue;
+      for (let i = 0; i < nx; i++)
+        for (let j = 0; j < nz; j++) {
+          sources.push({
+            lamp,
+            x: lamp.x + lampW * ((i + 0.5) / nx - 0.5),
+            z: lamp.z + lampH * ((j + 0.5) / nz - 0.5),
+          });
+        }
+    }
+    if (!sources.length) return 0;
+    let sum = 0;
+    for (let i = 0; i < nu; i++)
+      for (let j = 0; j < nv; j++) {
+        const { p, n } = surface(m, m.width * ((i + 0.5) / nu - 0.5), m.height * ((j + 0.5) / nv - 0.5));
+        const areaFactor = 1 / dot(n, m.n);
+        for (const { lamp, x, z } of sources) {
+          if (lamp.y <= p.y) continue;
+          const d = V(x - p.x, lamp.y - p.y, z - p.z);
+          const projected = dot(n, d);
+          if (projected <= 0 || !sourceClear(m, p, d, lamp.y)) continue;
+          const cd = candela(lamp, -d.x, -d.y, -d.z);
+          if (cd === null) return null;
+          const r2 = dot(d, d);
+          sum += (cd * projected * areaFactor) / (r2 * Math.sqrt(r2));
+        }
+      }
+    return (sum * m.width * m.height * m.rho * (m.side ? 1 : m.tau)) / (nu * nv * nx * nz);
+  }
+  function totalFlux(s) {
+    const lamps = emitters(s);
+    let sum = 0;
+    for (let i = 0; i < s.mirrors.length; i++) {
+      const value = reflectedFlux(mirror(s, i), lamps, 36, 16, 10, 6);
+      if (value === null) return null;
+      sum += value;
+    }
+    return sum;
+  }
   function evaluate(s) {
     const lamps = emitters(s),
       car = vehicles[s.vehicle];
@@ -424,6 +476,8 @@ const Optics = (() => {
     scatter,
     integrate,
     exposure,
+    reflectedFlux,
+    totalFlux,
     evaluate,
     lampW,
     lampH,

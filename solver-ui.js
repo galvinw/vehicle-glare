@@ -6,13 +6,18 @@
     current: 'Current',
     wide: 'Fewest blind spots',
     low: 'Low glare',
+    combined: 'Limit both',
     back: 'Best rear view',
   };
   const percent = (a, b) => ((100 * a) / b).toFixed(1) + '%';
   let run, base, result, selectedGoal, prior, cached;
   for (const n of Optimizer.retention) floor.add(new Option(n + '%', n));
   floor.value = '95';
-  const rowFor = (key) => (key === 'low' ? result.low[floor.value] : result[key]);
+  function rowFor(key) {
+    if (key === 'combined') return (dimOption.checked ? result.dimmed : result.prevent)[floor.value];
+    return key === 'low' ? result.low[floor.value] : result[key];
+  }
+  const dimOption = $('#allowDim');
   const direction = (x, i) =>
     !x ? '0°' : Math.abs(x) + '° ' + (i === 1 ? (x > 0 ? 'right' : 'left') : x > 0 ? 'out' : 'in');
   function lanes(trial, views) {
@@ -51,41 +56,57 @@
       trial = Optimizer.apply(base, row);
     const r = Optics.evaluate(trial);
     $$('#scores button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.goal === selectedGoal));
-    const same = row.angles.every(
-      (a, i) => a.angle === base.mirrors[i].angle && a.tilt === base.mirrors[i].tilt,
-    );
+    const dimChanges = trial.mirrors.some((m, i) => m.dim !== base.mirrors[i].dim);
+    const same =
+      !dimChanges &&
+      row.angles.every((a, i) => a.angle === base.mirrors[i].angle && a.tilt === base.mirrors[i].tilt);
     $('#useSolution').disabled = same;
-    const note = $('#solverNote');
-    const moreBlind = row.missed - result.current.missed;
-    note.classList.toggle(
-      'warn',
-      moreBlind > 0 ||
-        !rowFor('low') ||
-        row.lux === null ||
-        (result.current.lux !== null && row.lux > result.current.lux),
-    );
+    $('#useSolution').textContent = dimChanges ? 'Apply angles & dimming' : 'Apply angles';
+    const note = $('#solverNote'),
+      delta = row.missed - result.current.missed;
+    const unknown =
+      row.flux === null ||
+      result.current.flux === null ||
+      row.lux === null ||
+      result.current.lux === null;
+    const warning =
+      delta > 0 ||
+      unknown ||
+      !rowFor('combined') ||
+      row.lux > result.current.lux ||
+      row.flux > result.current.flux;
+    note.classList.toggle('warn', warning);
     const notes = [];
-    if (!rowFor('low'))
-      notes.push(
-        'No known glare result met this target without more blind spots. Try a lower percentage.',
-      );
-    if (selectedGoal === 'current') notes.push('Select a goal to preview its mirror angles.');
-    else if (same) notes.push('Your current angles already match this result.');
+    if (!rowFor('combined')) {
+      if (result.current.flux === null || result.current.lux === null)
+        notes.push('Limit both needs known starting readings.');
+      else notes.push('No verified result for both limits at this rear target.');
+    }
+    if (selectedGoal === 'current') notes.push('Select a goal to preview changes.');
+    else if (same) notes.push('Your settings already match this result.');
     else {
-      notes.push(
-        moreBlind === 0
-          ? 'Same blind-spot count.'
-          : Math.abs(moreBlind) +
-              (moreBlind > 0 ? ' more' : ' fewer') +
-              ' unseen points out of ' +
-              result.laneTotal +
-              '.',
-      );
-      if (row.lux === null || result.current.lux === null)
-        notes.push('Glare unavailable for unmeasured beam angles or unresolved lamp edges.');
-      else if (row.lux === result.current.lux) notes.push('Light at eye stays at ' + lx(row.lux) + '.');
-      else
-        notes.push('Light at eye changes from ' + lx(result.current.lux) + ' to ' + lx(row.lux) + '.');
+      if (delta > 0) notes.push(delta + ' more blind points.');
+      if (unknown) notes.push('Missing beam data or unresolved lamp edges.');
+      else {
+        const relative = (a, b) =>
+          a === b
+            ? 'unchanged'
+            : a === 0
+              ? 'increased'
+              : (Math.abs(b - a) / a < 0.001
+                  ? '<0.1'
+                  : Number(((100 * Math.abs(b - a)) / a).toFixed(1))) +
+                '% ' +
+                (a > b ? 'lower' : 'higher');
+        notes.push(
+          'Light at your eye is ' +
+            relative(result.current.lux, row.lux) +
+            '. Total reflected light is ' +
+            relative(result.current.flux, row.flux) +
+            '.',
+        );
+      }
+      if (dimChanges) notes.push('Dimming also darkens the view.');
     }
     note.textContent = notes.join(' ');
     const group = $('#trialViews');
@@ -95,6 +116,7 @@
       cell.innerHTML =
         '<strong>' +
         ['Left mirror', 'Rearview', 'Right mirror'][i] +
+        (trial.mirrors[i].dim ? ' <em>Dim</em>' : '') +
         '</strong><canvas></canvas>' +
         '<small><span>Swivel <b>' +
         direction(angle, i) +
@@ -121,8 +143,13 @@
       b.dataset.goal = key;
       b.className = 'scoreRow';
       const values = row
-        ? [percent(row.missed, result.laneTotal), percent(row.rear, result.rearTotal), lx(row.lux)]
-        : ['—', '—', '—'];
+        ? [
+            percent(row.missed, result.laneTotal),
+            percent(row.rear, result.rearTotal),
+            decimal(row.lux),
+            decimal(row.flux),
+          ]
+        : ['—', '—', '—', '—'];
       b.disabled = !row;
       b.innerHTML = [name, ...values].map((v) => '<span>' + v + '</span>').join('');
       b.setAttribute(
@@ -135,7 +162,9 @@
               values[1] +
               ' rear view, ' +
               values[2] +
-              ' at eye'
+              ' lux at eye, ' +
+              values[3] +
+              ' lumens reflected'
           : name + ' unavailable',
       );
       b.onclick = () => {
@@ -148,14 +177,18 @@
     preview();
   }
   floor.onchange = () => {
-    selectedGoal = 'low';
+    selectedGoal = selectedGoal === 'combined' ? 'combined' : 'low';
+    compare();
+  };
+  dimOption.onchange = () => {
+    selectedGoal = 'combined';
     compare();
   };
   function done(data) {
     if (!dialog.open) return;
     result = data;
     cached = { key: JSON.stringify(base), result };
-    selectedGoal = rowFor('low') ? 'low' : 'wide';
+    selectedGoal = rowFor('combined') ? 'combined' : rowFor('low') ? 'low' : 'wide';
     $('#searching').hidden = true;
     $('#solutions').hidden = false;
     $('#searchCount').textContent =
@@ -185,6 +218,7 @@
   }
   $('#optimize').onclick = () => {
     base = structuredClone(s);
+    dimOption.checked = false;
     $('#scenario').textContent = [
       s.vehicle,
       s.behind + ' m behind',
@@ -202,7 +236,7 @@
     if (cached?.key === JSON.stringify(base)) return done(cached.result);
     if (location.protocol === 'file:' || !window.Worker) return setTimeout(fallback, 40);
     try {
-      run = new Worker('solve-worker.js?v=solver1');
+      run = new Worker('solve-worker.js?v=flux1');
       run.onmessage = ({ data }) => {
         if (data.result) {
           stop();
@@ -218,7 +252,7 @@
   dialog.onclose = stop;
   $('#leaveSolver').onclick = () => dialog.close();
   $('#useSolution').onclick = () => {
-    prior = { angles: s.mirrors.map(({ angle, tilt }) => ({ angle, tilt })) };
+    prior = { angles: s.mirrors.map(({ angle, tilt, dim }) => ({ angle, tilt, dim })) };
     s.mirrors = Optimizer.apply(s, rowFor(selectedGoal)).mirrors;
     undo.hidden = false;
     dialog.close();
@@ -229,7 +263,7 @@
     undo.hidden = true;
     update();
   };
-  for (const el of $$('#angle,#tilt,#reset,#nextGuide'))
+  for (const el of $$('#angle,#tilt,#dim,#reset,#nextGuide'))
     el.addEventListener(el.matches('input') ? 'input' : 'click', () => {
       if (el.id !== 'nextGuide' || !$('#guide').open) undo.hidden = true;
     });

@@ -249,6 +249,8 @@ $('#reset').onclick = () => {
   update();
 };
 $('#help').onclick = $('#status').onclick = () => {
+  const total = Optics.totalFlux(s);
+  $('#reflectionReading').textContent = total === null ? 'Unknown' : decimal(total) + ' lm';
   $('#info').showModal();
   $('#info').scrollTop = 0;
 };

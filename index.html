@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#101317" />
     <title>Mirror Lab · Vehicle glare simulator</title>
     <link rel="icon" href="mark.svg" />
-    <link rel="stylesheet" href="style.css?v=solver1" />
+    <link rel="stylesheet" href="style.css?v=flux1" />
   </head>
   <body>
     <header>
@@ -259,14 +259,23 @@
       </div>
       <div id="solutions" hidden>
         <div class="scoreRow scoreHead" aria-hidden="true">
-          <span>Goal</span><span>Blind spots</span><span>Rear view</span><span>At eye</span>
+          <span>Goal</span><span>Blind</span><span>Rear</span><span>Eye (lx)</span
+          ><span>Total (lm)</span>
         </div>
         <div id="scores" role="group" aria-label="Select an angle set to preview"></div>
+        <p id="totalMeaning">
+          Total counts light reflected in every direction. Glare at another driver’s eyes remains
+          unknown.
+        </p>
         <label id="floorRow"
-          >Low glare keeps at least
+          >Glare goals keep at least
           <select id="retention" aria-label="Minimum share of best rear coverage"></select>
           <span id="targetValue"></span>
         </label>
+        <label id="dimOption"
+          ><input id="allowDim" type="checkbox" />Allow night dimming for
+          <strong>Limit both</strong></label
+        >
         <p id="solverNote" role="status"></p>
         <div id="trialViews" aria-label="Mirror previews"></div>
         <div id="laneTitle">
@@ -284,6 +293,13 @@
             Low glare minimizes reflected lux at your eye for the current headlights. It keeps the
             selected share of the best rear coverage found and cannot increase the current number of
             blind points. Unknown readings are excluded from this goal.
+          </p>
+          <p>
+            Limit both balances percentage reductions in light at your eye (lux) and total headlamp flux
+            reflected by all three mirrors (lumens). Neither may increase. The total covers all
+            directions, so it cannot predict glare at another driver’s eyes. The same coverage
+            constraints apply to both glare goals. Dimming changes image brightness while geometric
+            coverage stays the same.
           </p>
           <p id="searchCount"></p>
         </details>
@@ -381,6 +397,11 @@
         means no sampled path. Violet lamps indicate missing intensity data. “Unknown” means an angle is
         outside the source data.
       </p>
+      <h3>Total reflected light · <span id="reflectionReading"></span></h3>
+      <p>
+        Estimated headlight flux leaving all three mirrors in all directions. Light can miss your eyes
+        and still reflect elsewhere. This total cannot predict glare at another driver’s eyes.
+      </p>
       <h3>Forward contrast</h3>
       <p id="effect"></p>
       <p>
@@ -452,17 +473,17 @@
       >
     </dialog>
     <script src="photometry.js"></script>
-    <script src="model.js?v=solver1"></script>
+    <script src="model.js?v=flux1"></script>
     <script src="trace.js?v=orbit1"></script>
     <script src="art.js"></script>
     <script src="scene.js"></script>
-    <script src="fit.js?v=solver1"></script>
+    <script src="fit.js?v=flux1"></script>
     <script src="vendor/engine.js"></script>
     <script src="vehicles.js?v=orbit1"></script>
     <script src="spatial.js?v=orbit1"></script>
-    <script src="app.js?v=solver1"></script>
+    <script src="app.js?v=flux1"></script>
     <script src="guide.js"></script>
-    <script src="optimize.js?v=solver1"></script>
-    <script src="solver-ui.js?v=solver1"></script>
+    <script src="optimize.js?v=flux1"></script>
+    <script src="solver-ui.js?v=flux1"></script>
   </body>
 </html>

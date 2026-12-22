@@ -20,10 +20,12 @@ The field boundary connects open cells of a 48 × 24 mirror grid, split by exit 
 
 ## Optimize mirrors
 
-Select **Optimize** beside **Mirrors**. Click a row to preview all three reflections, check the coverage strips and compare the result against **Current**. **Apply angles** changes only swivel and tilt. **Undo** restores the previous angles. Run the search again after moving either the eye or the following vehicle.
+Select **Optimize** beside **Mirrors**. Click a row to preview all three reflections, check the coverage strips and compare the result against **Current**. **Apply angles** changes only swivel and tilt. **Limit both** can also adjust simulated night dimming with your permission. **Undo** restores the previous angles and dimming settings. Run the search again after moving either the eye or the following vehicle.
 
 - **Fewest blind spots** maximizes the number of unique visible points across three lanes at the selected map height. A tie favors better rear coverage.
 - **Low glare** minimizes total reflected illuminance at the modeled eye for the current headlight positions and beam settings. It must retain at least the selected fraction of the best sampled rear score (95% by default) without increasing the overall count of blind points from the current settings. Ties favor rear coverage, then fewer blind points. A more demanding rear target can require more light at the eye. The option is unavailable if no tested combination satisfies both constraints with known photometry.
+- **Limit both** seeks lower light at your eye and lower total reflected light at the mirrors. It enforces the same coverage constraints as Low glare and rejects any increase in either light reading. It scores the two percentage reductions equally. A zero starting value must remain zero. The search compares combinations of the sampled mirror positions and checks the chosen total on a finer grid before offering a result. Missing baseline measurements or an infeasible coverage target can leave this option unavailable.
+- **Allow night dimming** makes the configured night setting available only to Limit both. Where it lowers reflected light, the search uses that setting. It keeps existing dimming enabled. The preview labels affected mirrors and the apply button tells you when dimming will change. Dimming also reduces image brightness. The coverage percentages measure geometry only.
 - **Best rear view** maximizes sampled coverage in the center lane at three heights. A tie favors fewer blind points. Check both side strips because this goal can sacrifice adjacent-lane coverage.
 
 The blind-spot score uses 360 equally weighted points. Five positions span each lane from −1.2 m to +1.2 m relative to its center, at 1 m longitudinal intervals from 0.5 to 24.5 m behind the vehicle center. The middle lane begins at 3.5 m. The rear score uses 330 points in the middle lane, at 4 to 25 m behind, across the same five lateral offsets at heights of 0.75, 1.10 and 1.40 m. Each point counts once if any mirror can see it through the modeled openings. These are potential fields of view. The previews separately trace the actual following vehicle. A sample percentage is neither a continuous area measurement nor a guarantee of detecting a vehicle.
@@ -92,6 +94,12 @@ One mirror reflection and one window transmission are assumed. The default refle
 
 The **amber plan layer** is separate from the eye measurement. It shows direct illuminance on a rear-facing vertical detector at the chosen map height, using the point-source cosine law and an opaque vehicle footprint. It is an empty-road probe with a simplified shadow. Its brightness scales with log(1 + lux). Violet dots mark directions outside the table. Hover over the road to read lux. The mirror paths use the finite sources and actual modeled apertures, independently of the display layer.
 
+### Total reflected light
+
+**Eye (lx)** measures illuminance at the simulated driver’s eye. **Total (lm)** measures luminous flux leaving all three glass surfaces in all directions from the modeled headlights. Changing the eye position can change the first without affecting the second. A lower total alone cannot establish a reduction in glare at any specific location. The model does not evaluate another driver’s eyes.
+
+Each unblocked lamp sample contributes its directional intensity divided by the sample count and squared distance, multiplied by the incidence cosine, surface area, and mirror reflectance. Interior glass receives the additional window transmission factor on the incoming segment. Exterior glass is directly illuminated. The surface integral includes the curved-area correction for spherical mirrors. The search uses 18 × 8 glass samples with 6 × 3 samples per lamp. The comparison table and the light details use 36 × 16 glass samples with 10 × 6 samples per lamp. The combined mode excludes unknown readings and checks against both the coarse and fine starting totals. Small differences can be sensitive to sampling near occlusion boundaries. Dimming is modeled as a change in effective reflectance, without a second image or mechanical prism shift.
+
 ### Forward contrast
 
 The optional interpretation of the optical power uses the empirical [CIE 146 general disability glare equation](https://www.cie.co.at/publications/cie-collection-glare-2002), also shown in [Uchida et al., slide 29](https://cormusa.org/wp-content/uploads/2018/11/2012_2.4_Uchida_CORM_2012_Mesopic_luminance.pdf#page=29). For each visible sample, θ is the angle in degrees from straight ahead to the reflecting point. A is the reference age and p the eye pigmentation factor. The kernel is used only for 0.1° < θ < 100°.
@@ -110,7 +118,7 @@ Run `node --test test.cjs` with Node 22 or newer. Checks include measured anchor
 
 - **photometry.js** contains numerical median candela samples and angular coordinates.
 - **model.js** solves optical paths, photometry and contrast.
-- **optimize.js**, **solve-worker.js** and **solver-ui.js** search angle sets and compare coverage with eye illuminance.
+- **optimize.js**, **solve-worker.js** and **solver-ui.js** search angle sets and compare coverage, eye illuminance and reflected flux.
 - **fit.js** implements parked eye positions, the visual cue and the lane sweep.
 - **trace.js** traces mirror images, map cross sections and incident light.
 - **scene.js**, **art.js** and **app.js** render the scene and connect inputs.

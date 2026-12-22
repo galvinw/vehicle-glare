@@ -1,4 +1,4 @@
-// Search all three swivel / tilt pairs with fixed eyes, glass and lamp settings.
+// Search the three swivel / tilt pairs. Only the optional dimming search can change reflectance.
 const Optimizer = ((O, F) => {
   const retention = [75, 85, 90, 95, 100];
   function targets(s) {
@@ -48,6 +48,7 @@ const Optimizer = ((O, F) => {
         rear: mask(m, rear),
         change: Math.abs(angle - prev.angle) + Math.abs(tilt - prev.tilt),
         cost: O.exposure(m, lamps) ?? Infinity,
+        flux: O.reflectedFlux(m, lamps) ?? Infinity,
       };
       cache[i].set(key, c);
       return c;
@@ -75,6 +76,7 @@ const Optimizer = ((O, F) => {
         seen: count(a.lanes, b.lanes, c.lanes),
         rear: count(a.rear, b.rear, c.rear),
         cost: a.cost + b.cost + c.cost,
+        flux: a.flux + b.flux + c.flux,
         change: a.change + b.change + c.change,
       };
       if (better(row, wide, 'seen', 'rear')) wide = row;
@@ -155,11 +157,18 @@ const Optimizer = ((O, F) => {
       for (let k = 0; k < a.length; k++) if ((b[k] & ~a[k]) !== 0) return false;
       return true;
     }
-    function viable(pool) {
+    function viable(pool, includeFlux = false) {
       const keep = [];
       const list = Array.from(pool.values()).sort((a, b) => a.cost - b.cost || a.change - b.change);
       for (const c of list) {
-        if (!keep.some((other) => covers(other.lanes, c.lanes) && covers(other.rear, c.rear)))
+        if (
+          !keep.some(
+            (other) =>
+              (!includeFlux || other.flux <= c.flux) &&
+              covers(other.lanes, c.lanes) &&
+              covers(other.rear, c.rear),
+          )
+        )
           keep.push(c);
       }
       return keep;
@@ -167,7 +176,7 @@ const Optimizer = ((O, F) => {
     // Compare the surviving triplets jointly, including trades that require
     // two or three simultaneous moves.
     function combine() {
-      const [left, middle, right] = cache.map(viable);
+      const [left, middle, right] = cache.map((pool) => viable(pool));
       for (const a of left) for (const b of middle) for (const c of right) record([a, b, c]);
     }
     combine();
@@ -177,10 +186,98 @@ const Optimizer = ((O, F) => {
       sweep(low(95) || back, 95, step);
     }
     combine();
+    const baseline = O.totalFlux(s);
+    const refined = new Map();
+    function checkFlux(angles) {
+      const key = JSON.stringify(angles);
+      if (!refined.has(key)) refined.set(key, O.totalFlux(apply(s, { angles })));
+      return refined.get(key);
+    }
+    // Minimize the mean fraction of the two starting readings, in their
+    // own units. A starting zero must stay zero. No outgoing ray is targeted.
+    function prevent(allowDim) {
+      const best = [];
+      if (
+        baseline === null ||
+        !Number.isFinite(current.flux) ||
+        !Number.isFinite(current.cost) ||
+        !back.rear
+      )
+        return best;
+      const minimumRear = Math.ceil((back.rear * retention[0]) / 100);
+      const [left, middle, right] = cache.map((pool, i) => {
+        const m = s.mirrors[i];
+        const options = [];
+        for (const c of pool.values()) {
+          if (!Number.isFinite(c.flux) || !Number.isFinite(c.cost)) continue;
+          const dim = allowDim && !m.dim && m.night < m.reflectance && (c.flux > 0 || c.cost > 0);
+          const f = dim ? m.night / m.reflectance : 1;
+          // Dimming reduces both readings linearly without changing geometry.
+          const choice = { ...c, cost: c.cost * f, flux: c.flux * f, dim: dim || m.dim };
+          if (choice.cost <= current.cost && choice.flux <= current.flux) options.push(choice);
+        }
+        return viable(options, true);
+      });
+      for (const a of left)
+        for (const b of middle)
+          for (const c of right) {
+            const cost = a.cost + b.cost + c.cost,
+              flux = a.flux + b.flux + c.flux;
+            if (cost > current.cost || flux > current.flux) continue;
+            const covered = count(a.rear, b.rear, c.rear);
+            if (covered < minimumRear) continue;
+            const seen = count(a.lanes, b.lanes, c.lanes);
+            if (seen < minimumSeen) continue;
+            const score =
+              ((current.cost ? cost / current.cost : 0) + (current.flux ? flux / current.flux : 0)) / 2;
+            const row = {
+              parts: [a, b, c],
+              cost,
+              flux,
+              score,
+              rear: covered,
+              seen,
+              change: a.change + b.change + c.change,
+            };
+            const old = best[covered];
+            if (!old || score < old.score || (score === old.score && lower(row, old)))
+              best[covered] = row;
+          }
+      return best;
+    }
+    function prevention(allowDim) {
+      const best = prevent(allowDim);
+      const ordered = best
+        .filter(Boolean)
+        .sort(
+          (a, b) =>
+            a.score - b.score ||
+            a.cost - b.cost ||
+            b.rear - a.rear ||
+            b.seen - a.seen ||
+            a.change - b.change,
+        );
+      return Object.fromEntries(
+        retention.map((goal) => {
+          for (const row of ordered) {
+            if (row.rear < Math.ceil((back.rear * goal) / 100)) continue;
+            const proposal = summary(row);
+            // Confirm on a denser grid. Never claim an improvement from
+            // unresolved angles or a coarse-grid reversal.
+            if (proposal.flux !== null && proposal.flux <= baseline) return [goal, proposal];
+          }
+          return [goal, null];
+        }),
+      );
+    }
     function summary(row) {
       if (!row) return null;
+      const angles = row.parts.map(({ angle, tilt, dim }) =>
+        dim === undefined ? { angle, tilt } : { angle, tilt, dim },
+      );
       return {
-        angles: row.parts.map(({ angle, tilt }) => ({ angle, tilt })),
+        angles,
+        flux: row === current ? baseline : checkFlux(angles),
         missed: lanes.length - row.seen,
         rear: row.rear,
         lux: Number.isFinite(row.cost) ? row.cost : null,
@@ -188,6 +285,8 @@ const Optimizer = ((O, F) => {
     }
     return {
       current: summary(current),
+      prevent: prevention(false),
+      dimmed: prevention(true),
       wide: summary(wide),
       back: summary(back),
       low: Object.fromEntries(retention.map((goal) => [goal, summary(low(goal))])),
