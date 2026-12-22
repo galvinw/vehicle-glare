@@ -107,6 +107,7 @@ const Spatial =
           redraw,
           model,
           follower,
+          followingType,
           overlays,
           vehicle,
           settings,
@@ -124,8 +125,7 @@ const Spatial =
             return false;
           }
           street = Street.build(scene);
-          follower = Vehicles.car({ ...Optics.target, eye: 1.17, roof: 1.44 }, 'Sedan', true);
-          scene.add(follower.group);
+
           for (const c of document.querySelectorAll('#previews canvas')) {
             const t = new T.CanvasTexture(c);
             t.colorSpace = T.SRGBColorSpace;
@@ -141,10 +141,16 @@ const Spatial =
           const color = colors[m.i],
             rim = solid(active ? color : 0x394451),
             dark = paint(0x131b26);
-          const mat = seated()
+          let mat = seated()
             ? solid(0xffffff, { map: textures[m.i] })
             : paint(active ? color : 0x8097ae);
           if (seated()) textures[m.i].needsUpdate = true;
+          else if (m.reflection) {
+            mat.dispose();
+            const map = new T.CanvasTexture(m.reflection.canvas);
+            map.colorSpace = T.SRGBColorSpace;
+            mat = solid(0xffffff, { map });
+          }
           grid(overlays, mat, data, true);
           const perimeter = [
             ...data[0],
@@ -161,7 +167,7 @@ const Spatial =
           grid(overlays, dark, [lip, back]);
           grid(overlays, dark, [back, back.map(() => xyz(Optics.add(m.center, m.n, -0.044)))]);
           const mount = m.side
-            ? [m.side * (m.car.w / 2 - 0.072), m.car.eye - 0.307, m.y - 0.036]
+            ? [m.side * (m.car.w / 2 - 0.072), m.car.sideHeight - 0.16, m.y - 0.036]
             : [0, m.car.roof - 0.023, -m.car.l * 0.206];
           const stem = Optics.add(
             Optics.add(m.center, m.n, -0.023),
@@ -257,6 +263,7 @@ const Spatial =
           }
           const key = [
             s.vehicle,
+            s.following,
             s.aim,
             s.pitch,
             s.height,
@@ -309,6 +316,12 @@ const Spatial =
             model = Vehicles.car(r.car, s.vehicle);
             scene.add(model.group);
             vehicle = s.vehicle;
+          }
+          if (s.following !== followingType) {
+            if (follower) dispose(follower.group);
+            follower = Vehicles.car(r.following, s.following, true);
+            scene.add(follower.group);
+            followingType = s.following;
           }
           follower.group.position.set(s.offset, 0, s.behind);
           const cut = by('xray').checked && !seated();
@@ -364,14 +377,10 @@ const Spatial =
               for (const i of [-1, 1])
                 for (const j of [-1, 1])
                   for (const y of [0, v.roof])
-                    bounds.push([
-                      x + i * (v.w / 2 + 0.14) - aim.x,
-                      y - aim.y,
-                      z + (j * v.l) / 2 - aim.z,
-                    ]);
+                    bounds.push([x + i * (v.span / 2) - aim.x, y - aim.y, z + (j * v.l) / 2 - aim.z]);
             }
             include(0, 0, c);
-            if (both) include(offset, behind, { ...Optics.target, roof: 1.5 });
+            if (both) include(offset, behind, result.following);
             const minDistance = Math.min(
               (c.w / 2 + 0.28) / Math.abs(Math.sin(yaw) * Math.cos(elevation)),
               (c.l / 2 + 0.2) / Math.abs(Math.cos(yaw) * Math.cos(elevation)),
@@ -394,7 +403,11 @@ const Spatial =
             pos = camera.position;
           const t = (pos.x * offset + pos.z * behind) / (pos.x ** 2 + pos.z ** 2);
           follower.group.visible =
-            seated() || both || t <= 0 || Math.hypot(pos.x * t - offset, pos.z * t - behind) > 2.55;
+            seated() ||
+            both ||
+            t <= 0 ||
+            Math.hypot(pos.x * t - offset, pos.z * t - behind) >
+              Math.hypot(result.following.l, result.following.span) / 2;
           if (!follower.group.visible && pos.y > result.car.roof + 2.1 && t < 0.83)
             follower.group.visible = true;
           bulbs.visible = follower.group.visible;

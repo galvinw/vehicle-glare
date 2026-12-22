@@ -17,7 +17,6 @@ const {
   emitters,
   place,
   vehicles,
-  target,
   intensity,
 } = O;
 function close(a, b, tolerance = 1e-8) {
@@ -88,6 +87,7 @@ test('Finite mirror edges and vehicle occlusion reject real paths', () => {
   assert.equal(specular({ ...m, width: 0.004 }, l), null);
   assert.equal(specular({ ...m, car: { ...m.car, sill: 1.4 } }, l), null);
   assert.equal(specular({ ...m, car: { ...m.car, deck: 1.4 } }, l), null);
+  s.mirrors[0].angle = s.mirrors[2].angle = 6; // Isolate the interior reflection.
   s.mirrors[1].tilt = 8;
   assert.equal(evaluate(s).lux, 0);
   s.mirrors[1].tilt = 0;
@@ -98,16 +98,24 @@ test('Additive illuminance, source scaling, geometry, day and night reflectance 
   const s = defaults(),
     r = evaluate(s),
     m = r.views[1];
-  close(r.lux, m.paths[0].lux + m.paths[1].lux);
-  close(r.lux, 2.06456, 0.00001);
+  close(
+    r.lux,
+    r.views.flatMap((view) => view.paths).reduce((v, p) => v + p.lux, 0),
+  );
+  close(r.lux, 2.02475, 0.00001);
+  // Isolate the interior path to verify its transmittance and night mode.
+  s.mirrors[0].angle = s.mirrors[2].angle = 6;
+  const center = m.paths[0].lux + m.paths[1].lux;
+  close(evaluate(s).lux, center);
+  close(center, 1.90219, 0.00001);
   s.glass = 40;
-  close(evaluate(s).lux, r.lux / 2);
+  close(evaluate(s).lux, center / 2);
   s.outputScale = 200;
-  close(evaluate(s).lux, r.lux);
+  close(evaluate(s).lux, center);
   s.mirrors[1].dim = true;
-  close(evaluate(s).lux, r.lux * 0.05);
+  close(evaluate(s).lux, center * 0.05);
   s.beam = 2;
-  assert.ok(evaluate(s).lux > r.lux * 0.05);
+  assert.ok(evaluate(s).lux > center * 0.05);
   s.beam = 0;
   const off = evaluate(s);
   assert.equal(off.lux, 0);
@@ -167,7 +175,10 @@ test('2,205 configurations: reciprocal paths, aperture, finite values and body c
         for (const x of [-4.35, -3.6, -2, 0, 2, 3.6, 4.35])
           for (const y of [0, 1, 4.6, 6, 10, 18, 25]) {
             place(s, y, x);
-            assert.ok(s.behind >= (v.l + target.l) / 2 || Math.abs(s.offset) >= (v.w + target.w) / 2);
+            assert.ok(
+              s.behind >= (v.l + vehicles[s.following].l) / 2 ||
+                Math.abs(s.offset) >= (v.w + vehicles[s.following].w) / 2,
+            );
             const r = evaluate(s);
             assert.ok(r.lux === null || (Number.isFinite(r.lux) && r.lux >= 0));
             for (const m of r.views)
@@ -387,14 +398,16 @@ test('visible headlight cores and halos respond to the beam and mirror dimming',
 const Optimizer = require('./optimize.js');
 test('a thin strip of headlight between quadrature centers cannot win as zero exposure', () => {
   const s = defaults();
-  Object.assign(s.mirrors[1], { angle: 0.8, tilt: 1.3 });
+  s.height = 0.67;
+  s.mirrors[0].angle = s.mirrors[2].angle = 6;
+  Object.assign(s.mirrors[1], { angle: -6.8, tilt: 1.2 });
   const m = mirror(s, 1),
     l = emitters(s)[0];
   assert.equal(integrate(m, l).fraction, 0);
   const ref = integrate(m, l, 256, 128);
   const r = evaluate(s);
   assert.ok(r.lux > 0);
-  close(r.lux, ref.lux, 0.005);
+  close(r.lux, ref.lux, 0.0005);
 });
 test('angle search evaluates union coverage and preserves all non-angle settings', () => {
   for (const vehicle of Object.keys(vehicles)) {
@@ -557,4 +570,74 @@ test('lights off do not request dimming, and a brighter night setting is never s
       assert.equal(trial.mirrors[0].dim, false);
       assert.equal(trial.mirrors[2].dim, true);
     }
+});
+
+test('All nine vehicle pairings use the selected body, lamp plane, spacing and pivots', () => {
+  for (const [own, c] of Object.entries(vehicles))
+    for (const [following, v] of Object.entries(vehicles)) {
+      const s = defaults();
+      O.selectVehicle(s, 'vehicle', own);
+      O.selectVehicle(s, 'following', following);
+      const r = evaluate(s);
+      assert.equal(r.car, c);
+      assert.equal(r.following, v);
+      close(s.eyeHeight, c.eye);
+      close(r.views[0].z, c.sideHeight);
+      close(r.views[1].z, c.insideHeight);
+      close(r.views[0].eye.y - r.views[0].y, c.sideAhead);
+      close(r.views[2].x - r.views[0].x, (c.w + c.span) / 2);
+      close(r.lamps[1].x - r.lamps[0].x, v.lampGap);
+      const boxes = T.geometry(s);
+      close(boxes[0][3] - boxes[0][2], v.l);
+      close(boxes[3][5], v.roof);
+      for (const [i, l] of r.lamps.entries()) {
+        close(l.z, v.lampHeight);
+        close(l.y, s.behind - v.l / 2);
+        const hit = T.hitCar({ p: O.V(l.x, 0, l.z), d: O.V(0, 1, 0) }, boxes, s);
+        assert.equal(hit.lamp, i);
+        close(hit.depth, l.y);
+      }
+      O.place(s, 0, 0);
+      assert.ok(s.behind >= (c.l + v.l) / 2 + 0.15 - 1e-8);
+    }
+});
+test('Changing profiles resets only the relevant height and preserves clearance', () => {
+  const s = defaults();
+  O.place(s, 0, 0);
+  s.eyeHeight = 1.21;
+  s.height = 1.15;
+  O.selectVehicle(s, 'following', 'Pickup');
+  close(s.eyeHeight, 1.21);
+  close(s.height, 0.89);
+  s.height = 1.03;
+  O.selectVehicle(s, 'vehicle', 'Pickup');
+  close(s.height, 1.03);
+  close(s.eyeHeight, 1.4);
+  assert.ok(s.behind > vehicles.Pickup.l);
+  O.selectVehicle(s, 'following', 'Sedan');
+  close(s.height, 0.66);
+});
+test('Reflected light maps integrate to the solver flux and preserve unknowns and zero', () => {
+  const s = defaults();
+  const r = evaluate(s);
+  const maps = r.views.map((m) => O.reflectionMap(m, r.lamps));
+  close(
+    maps.reduce((a, b) => a + b.flux, 0),
+    O.totalFlux(s),
+  );
+  const m = r.views[1],
+    map = maps[1];
+  assert.ok(map.flux > 0);
+  close((map.cells.reduce((a, b) => a + b, 0) * m.width * m.height) / map.cells.length, map.flux, 1e-7);
+  s.mirrors[1].dim = true;
+  const dim = O.reflectionMap(mirror(s, 1), r.lamps);
+  close(dim.flux, map.flux * 0.05);
+  s.pitch = 10;
+  const unknown = O.reflectionMap(m, emitters(s));
+  assert.equal(unknown.flux, null);
+  assert.ok(unknown.cells.some(Number.isNaN));
+  s.beam = 0;
+  const off = O.reflectionMap(m, emitters(s));
+  assert.equal(off.flux, 0);
+  assert.ok(off.cells.every((n) => n === 0));
 });

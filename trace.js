@@ -1,6 +1,6 @@
 // Geometry shared by the mirror panels, plan sections and object visibility tests.
 const Trace = ((Optics) => {
-  const { ray, clamp, target, lampW, lampH, candela } = Optics;
+  const { ray, clamp, lampW, lampH, candela } = Optics;
   const fields = [],
     screens = [];
   function section(m, z, far) {
@@ -9,17 +9,37 @@ const Trace = ((Optics) => {
     // Intersect the reflected beam with stations along the road. Each station
     // cuts the sampled aperture into a cross section in the x,z plane.
     const groups = new Map(),
-      nu = 100,
+      nu = m.side ? 100 : 320,
       nv = 68;
     for (let i = 0; i <= nu; i++) {
       const byWindow = new Map();
+      const at = (j) => ray(m, (i / nu - 0.5) * m.width, (j / nv - 0.5) * m.height);
+      const windowId = (q) => (q.open ? Optics.opening(m, q.p, q.d) : null);
+      const append = (id, { p, d }) => {
+        if (!byWindow.has(id)) byWindow.set(id, []);
+        byWindow.get(id).push({ x: p.x, y: p.y, z: p.z, dx: d.x / d.y, dz: d.z / d.y });
+      };
+      // A roof or sill can clip the aperture between adjacent samples.
+      // Keep the last open ray at each such boundary.
+      let last = null;
       for (let j = 0; j <= nv; j++) {
-        const { p, d, open } = ray(m, (i / nu - 0.5) * m.width, (j / nv - 0.5) * m.height);
-        if (open) {
-          const id = Optics.opening(m, p, d);
-          if (!byWindow.has(id)) byWindow.set(id, []);
-          byWindow.get(id).push({ x: p.x, y: p.y, z: p.z, dx: d.x / d.y, dz: d.z / d.y });
+        const q = at(j),
+          id = windowId(q);
+        if (j && last !== id) {
+          for (const k of [last, id]) {
+            if (k === null) continue;
+            let a = k === last ? j - 1 : j,
+              b = k === last ? j : j - 1;
+            for (let n = 0; n < 10; n++) {
+              const mid = (a + b) / 2;
+              if (windowId(at(mid)) === k) a = mid;
+              else b = mid;
+            }
+            append(k, at(a));
+          }
         }
+        if (id !== null) append(id, q);
+        last = id;
       }
       for (const [id, rays] of byWindow) {
         if (!groups.has(id)) groups.set(id, []);
@@ -28,7 +48,8 @@ const Trace = ((Optics) => {
     }
     const bands = [];
     for (const [id, columns] of groups) {
-      let band = [];
+      let band = [],
+        secondary = [];
       for (let k = Math.ceil(m.y * 10); k <= far * 10; k++) {
         const y = k / 10;
         let lo = Infinity,
@@ -58,30 +79,44 @@ const Trace = ((Optics) => {
           const hit = Optics.specular(m, { x, y, z });
           return !!hit && Optics.opening(m, hit.p, hit.d) === id;
         };
-        const mid = (lo + hi) * 0.5;
-        if (lo <= hi && visible(mid)) {
-          function refine(seed, sign) {
-            let inside = mid,
-              outside = seed,
-              step = 0.01;
-            if (visible(seed)) {
-              inside = seed;
-              while (visible(inside + sign * step) && step < 64) step *= 2;
-              outside = inside + sign * step;
-            }
-            for (let k = 0; k < 24 && Math.abs(inside - outside) > 0.000002; k++) {
-              const candidate = (inside + outside) / 2;
-              if (visible(candidate)) inside = candidate;
-              else outside = candidate;
-            }
-            return (inside + outside) / 2;
+        function boundary(inside, outside) {
+          for (let k = 0; k < 24 && Math.abs(inside - outside) > 0.000002; k++) {
+            const candidate = (inside + outside) / 2;
+            if (visible(candidate)) inside = candidate;
+            else outside = candidate;
           }
+          return (inside + outside) / 2;
+        }
+        const mid = (lo + hi) / 2;
+        function refine(seed, sign) {
+          if (!visible(seed)) return boundary(mid, seed);
+          let step = 0.01;
+          while (visible(seed + sign * step) && step < 64) step *= 2;
+          return boundary(seed, seed + sign * step);
+        }
+        let extra = null;
+        if (lo <= hi && visible(mid)) {
           band.push({ lo: refine(lo, -1), hi: refine(hi, 1), y });
+        } else if (lo <= hi && (visible(lo) || visible(hi))) {
+          // A horizontal slice grazing the curved glass may cut two separate corners.
+          // Keep the lobes distinct instead of filling the invisible center.
+          const parts = [];
+          if (visible(lo)) parts.push({ lo: refine(lo, -1), hi: boundary(lo, mid), y });
+          if (visible(hi)) parts.push({ lo: boundary(hi, mid), hi: refine(hi, 1), y });
+          parts.sort((a, b) => b.hi - b.lo - (a.hi - a.lo));
+          band.push(parts[0]);
+          extra = parts[1];
         } else if (band.length) {
           bands.push(band);
           band = [];
         }
+        if (extra) secondary.push(extra);
+        else if (secondary.length) {
+          bands.push(secondary);
+          secondary = [];
+        }
       }
+      if (secondary.length) bands.push(secondary);
       if (band.length) bands.push(band);
     }
     fields[m.i] = { key, bands };
@@ -141,72 +176,59 @@ const Trace = ((Optics) => {
     return near;
   }
   function geometry(s) {
-    const x = s.offset,
-      y = s.behind - target.l / 2;
-    // Intersections of half spaces for the bumper, sloped hood, cabin and roof.
+    const v = Optics.vehicles[s.following],
+      x = s.offset,
+      y = s.behind - v.l / 2,
+      a = v.w / 2;
+    // Separate clipped solids for bumper, hood, cabin and roof. Cabin length
+    // and rear slope distinguish a sedan trunk, SUV tail and pickup bed.
+    const belt = v.hood,
+      nose = belt * 0.89,
+      roof = v.roof - 0.035;
+    const front = 0.189 * v.l,
+      start = 0.285 * v.l,
+      end = v.cabinEnd * v.l,
+      top = v.roofEnd * v.l;
+    const slope = (roof - belt) / (start - front),
+      rearSlope = (roof - belt) / (end - top);
+    const taper = (a * (0.92 - v.roofRatio)) / (roof - belt);
+    const block = (w, from, to, bottom, ceiling, planes) => [
+      x - w,
+      x + w,
+      y + from,
+      y + to,
+      bottom,
+      ceiling,
+      planes,
+    ];
     return [
-      [
-        x - 0.92,
-        x + 0.92,
-        y,
-        y + 4.52,
-        0.14,
-        0.84,
-        [
-          [1, -0.36, 0, 0.83],
-          [-1, -0.36, 0, 0.83],
-          [0, -1, 1, 0.84],
-        ],
-      ],
-      [
-        x - 0.89,
-        x + 0.89,
-        y + 0.03,
-        y + 4.28,
-        0.84,
-        0.98,
-        [
-          [0, -0.19, 1, 0.84],
-          [1, 0, 0.55, 1.345],
-          [-1, 0, 0.55, 1.345],
-        ],
-      ],
-      [
-        x - 0.83,
-        x + 0.83,
-        y + 0.79,
-        y + 3.9,
-        0.98,
-        1.415,
-        [
-          [0, -0.62, 1, 0.98],
-          [0, 0.6, 1, 2.846],
-          [1, 0, 0.41, 1.23],
-          [-1, 0, 0.41, 1.23],
-        ],
-      ],
-      [
-        x - 0.65,
-        x + 0.65,
-        y + 1.49,
-        y + 3.14,
-        1.415,
-        1.46,
-        [
-          [0, -0.21, 1, 1.415],
-          [1, 0, 2, 3.48],
-          [-1, 0, 2, 3.48],
-        ],
-      ],
+      block(a, 0, v.l, 0.14, nose, [
+        [1, -0.36, 0, a * 0.91],
+        [-1, -0.36, 0, a * 0.91],
+      ]),
+      block(a * 0.985, 0.02, v.l - 0.06, nose, belt, [
+        [0, -0.21, 1, nose],
+        [1, 0, 0.45, a * 0.985 + 0.45 * nose],
+        [-1, 0, 0.45, a * 0.985 + 0.45 * nose],
+      ]),
+      block(a * 0.92, front, end, belt, roof, [
+        [0, -slope, 1, belt],
+        [0, rearSlope, 1, belt + rearSlope * (end - front)],
+        [1, 0, taper, a * 0.92 + taper * belt],
+        [-1, 0, taper, a * 0.92 + taper * belt],
+      ]),
+      block(a * v.roofRatio, start, top, roof, v.roof, []),
     ];
   }
   function hitCar(q, boxes, s) {
     const { p, d } = q,
+      target = Optics.vehicles[s.following],
       front = boxes[0][2];
     if (front + target.l < p.y) return null;
     const a = p.x + (Math.max(0, front - p.y) * d.x) / d.y,
       b = p.x + ((front + target.l - p.y) * d.x) / d.y;
-    if (Math.min(a, b) > s.offset + 0.92 || Math.max(a, b) < s.offset - 0.92) return null;
+    if (Math.min(a, b) > s.offset + target.w / 2 || Math.max(a, b) < s.offset - target.w / 2)
+      return null;
     let depth = Infinity,
       face = -1;
     for (let i = 0; i < boxes.length; i++) {
@@ -219,7 +241,8 @@ const Trace = ((Optics) => {
     const t = (front - p.y) / d.y;
     if (t > 0 && t <= depth + 1e-8 && Math.abs(p.z + t * d.z - s.height) < lampH / 2) {
       const x = p.x + t * d.x - s.offset;
-      if (Math.abs(Math.abs(x) - 0.69) < lampW / 2) return { face: 4, depth: t, lamp: x < 0 ? 0 : 1 };
+      if (Math.abs(Math.abs(x) - target.lampGap / 2) < lampW / 2)
+        return { face: 4, depth: t, lamp: x < 0 ? 0 : 1 };
     }
     if (face === -1) return null;
     return {
@@ -358,7 +381,7 @@ const Trace = ((Optics) => {
     const { p, d } = q,
       c = m.car;
     if (q.body) {
-      const t = ((m.side * c.w) / 2 - p.x) / d.x;
+      const t = (m.side * c.w * 0.46 - p.x) / d.x;
       const y = p.y + t * d.y,
         z = p.z + t * d.z,
         rel = z - c.eye;
@@ -381,7 +404,7 @@ const Trace = ((Optics) => {
           return [rgb[0] * 0.44 + tint, rgb[1] * 0.5 + tint, rgb[2] * 0.6 + tint];
         }
         const dist = -z / reflected.z,
-          xx = (m.side * c.w) / 2 + reflected.x * dist,
+          xx = m.side * c.w * 0.46 + reflected.x * dist,
           yy = y + reflected.y * dist;
         const line = Math.abs(Math.abs(xx) - 1.8) < 0.07 && fract(yy / 3.4) < 0.48;
         const k = tint + 0.42 * pavement(xx, yy, dist) + (line ? 55 : 0);
@@ -495,7 +518,8 @@ const Trace = ((Optics) => {
   // Geometry sampling is independent of screen DPI and canvas size.
   function image(s, r, m) {
     const { width, height, rays } = cache(m),
-      boxes = geometry(s);
+      boxes = geometry(s),
+      body = Optics.vehicles[s.following];
     const data = new Uint8ClampedArray(width * height * 4);
     const lights = [emitter(), emitter()];
     const scale = Math.sqrt((m.rho * m.tau) / 0.64);
@@ -518,7 +542,11 @@ const Trace = ((Optics) => {
         blue = 0;
       if (obj) {
         count++;
-        const { face, x, y, z } = obj;
+        const { face } = obj;
+        // Normalize trim to local body proportions while lamp hits remain in metres.
+        const x = (obj.x * 1.84) / body.w,
+          y = (obj.y * 4.52) / body.l,
+          z = (obj.z * 0.94) / body.hood;
         if (face === 4) {
           const l = r.lamps[obj.lamp],
             cd = candela(l, -d.x, -d.y, -d.z);
@@ -541,13 +569,22 @@ const Trace = ((Optics) => {
           }
         } else if (face === 2) {
           const pillar =
-            (Math.abs(x) + 0.41 * z > 1.18 && y < 0.79 + (z - 0.98) / 0.62 + 0.09) ||
-            Math.abs(y - 2.15) < 0.06;
+            Math.abs(obj.x) >
+              body.w *
+                0.5 *
+                (0.92 -
+                  ((0.92 - body.roofRatio) * (obj.z - body.hood)) / (body.roof - 0.035 - body.hood)) -
+                0.045 || Math.abs(obj.y - body.l * 0.54) < 0.055;
           const sky = 15 + 62 * (z - 0.98) + 7 * Math.cos(6 * x);
           red = pillar ? 173 : sky;
           green = pillar ? 66 : sky + 10;
           blue = pillar ? 18 : sky + 22;
-        } else if (face === 0 && y < 0.02 && Math.abs(x) > 0.52 && z > 0.715 && z < 0.83) {
+        } else if (
+          face === 0 &&
+          obj.y < 0.02 &&
+          Math.abs(Math.abs(obj.x) - body.lampGap / 2) < 0.138 &&
+          Math.abs(obj.z - s.height) < 0.064
+        ) {
           red = 56;
           green = 62;
           blue = 67;

@@ -1,6 +1,6 @@
 const Render = (() => {
   const { glow, poly, gradient, cars } = Art,
-    { rad, target, clamp } = Optics;
+    { rad, clamp } = Optics;
   const colors = ['#4fe0ce', '#69aaff', '#bc94ff'];
   let frame, grain;
   function random(seed) {
@@ -216,9 +216,9 @@ const Render = (() => {
         c.drawImage(image, -length / 2, (-width * 116) / 184, length, (width * 232) / 184);
       for (let sign of [-1, 1]) {
         glow(c, -length * 0.47, sign * width * 0.35, 0.5 * u, '255,42,19', 0.53);
-        if (kind === 'orange' && s.beam) {
+        if (kind.startsWith('orange') && s.beam) {
           const lx = length / 2,
-            ly = sign * 0.69 * u;
+            ly = ((sign * v.lampGap) / 2) * u;
           c.globalCompositeOperation = 'screen';
           glow(c, lx, ly, u * 0.85, '255,202,110', 0.84);
           glow(c, lx, ly, 0.34 * u, '255,252,216');
@@ -231,7 +231,7 @@ const Render = (() => {
       c.restore();
     }
     car(cx, cy, s.vehicle, r.car);
-    car(tx, ty, 'orange', target);
+    car(tx, ty, 'orange' + s.following, r.following);
     if (s.layers.paths) {
       for (const m of r.views) {
         if (!s.beam) continue;
@@ -256,6 +256,12 @@ const Render = (() => {
     for (const m of r.views) {
       const x = X(m.y),
         y = Y(m.x);
+      if (m.reflection) {
+        const flux = m.reflection.flux;
+        if (flux === null) glow(c, x, y, 15, '211,149,255', 0.85);
+        else if (flux > 0)
+          glow(c, x, y, 10 + 16 * Math.min(1, Math.log1p(flux * 80) / 5), '255,185,65', 0.95);
+      }
       if (s.active === m.i) {
         c.beginPath();
         c.arc(x, y, 9, 0, Math.PI * 2);
@@ -346,11 +352,12 @@ const Render = (() => {
   }
   function bounds(s) {
     const { cx, cy, u, vertical, w } = frame;
+    const v = Optics.vehicles[s.following];
     const x = cx - s.behind * u,
       y = cy + s.offset * u;
     return vertical
-      ? [y, w - x, Math.max(u * 2.3, 44), u * 4.7]
-      : [x, y, u * 4.7, Math.max(u * 2.3, 44)];
+      ? [y, w - x, Math.max(u * v.span, 44), u * v.l]
+      : [x, y, u * v.l, Math.max(u * v.span, 44)];
   }
   return { road, preview, position, bounds };
 })();

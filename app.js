@@ -34,12 +34,94 @@ function decimal(v) {
 function lx(v) {
   return v === null ? 'Unknown' : decimal(v) + ' lx';
 }
+function vehicleInfo(role, car, views) {
+  const box = $('#' + role + 'Specs'),
+    own = role === 'vehicle';
+  const key = [s[role], own ? s.eyeHeight : s.height, own ? s.eyeX : 0].join('/');
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.querySelector('summary span').textContent = car.name + ' · Specs';
+  const link = (url, title) => `<a href="${url}" target="_blank" rel="noopener">${title} ↗</a>`;
+  const measure = (n) => n.toFixed(3) + ' m';
+  const rows = (entries) =>
+    '<dl>' + entries.map(([k, n]) => `<dt>${k}</dt><dd>${measure(n)}</dd>`).join('') + '</dl>';
+  const data = own
+    ? [
+        ['Side mirror height', car.sideHeight],
+        ['Interior mirror height', car.insideHeight],
+        ['Side mirrors ahead of eye', car.sideAhead],
+        ['Default eye height', car.eye],
+      ]
+    : [['Default lamp height', car.lampHeight]];
+  const calculated = own
+    ? [
+        ['Between side glass centers', car.pivotX * 2],
+        ...views.map((m, i) => [
+          'Eye to ' + ['left', 'center', 'right'][i] + ' mirror',
+          Optics.len(Optics.sub(m.eye, m.center)),
+        ]),
+      ]
+    : [
+        ['Lamp spacing', car.lampGap],
+        ['Current lamp height', s.height],
+      ];
+  const report03 = link(
+    'https://deepblue.lib.umich.edu/bitstream/handle/2027.42/55185/UMTRI-2003-18.pdf#page=23',
+    'UMTRI 2003, tables 3–4',
+  );
+  const report05 = link(
+    'https://deepblue.lib.umich.edu/bitstream/handle/2027.42/57449/99205.pdf?sequence=1#page=17',
+    'UMTRI 2005, table 11',
+  );
+  box.querySelector('div').innerHTML = `<b>Reference dimensions</b>${rows([
+    ['Length', car.l],
+    ['Body width', car.w],
+    ['Height', car.roof],
+    ['Width including mirrors', car.span],
+  ])}
+ ${link(car.source, s[role] === 'Sedan' ? 'Tesla owner’s manual' : s[role] === 'Pickup' ? 'Ford preproduction estimates' : 'Ford specifications')}
+ <b>${s[role] === 'Sedan' ? 'Passenger car' : 'Light truck'} averages</b>${rows(data)}
+ ${own ? report03 + '<br>' : ''}${report05}
+ <b>Simulation estimates</b>${rows(calculated)}
+ <p>${own ? 'Each side pivot sits halfway between the body edge and mirror tip. Eye distances run to the glass centers and update with your seat position.' : 'Lamp spacing is 75% of body width, rounded to a centimeter. All presets use the same sample beam. Changing vehicle resets lamp height.'}</p>
+ <p>The class averages and modeled positions are approximate. Use measurements from your vehicle when available.</p>`;
+}
+function reflectionLayer(r) {
+  const panel = $('#reflectionKey');
+  panel.hidden = !s.layers.reflections;
+  if (panel.hidden) return;
+  $$('#reflectionKey div').forEach((el, i) => {
+    const m = r.views[i],
+      canvas = el.querySelector('canvas');
+    const map = (m.reflection = Optics.reflectionMap(m, r.lamps));
+    map.canvas = canvas;
+    const { width, height, cells, flux } = map;
+    el.querySelector('b').textContent =
+      flux === null ? 'Unknown' : flux > 0 && flux < 0.001 ? '<0.001 lm' : flux.toFixed(3) + ' lm';
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d'),
+      frame = ctx.createImageData(width, height);
+    for (const [j, v] of cells.entries()) {
+      const t = Math.min(1, Math.log1p(4 * v) / Math.log1p(400));
+      frame.data.set(
+        Number.isNaN(v) ? [193, 129, 245, 255] : [Math.min(255, 485 * t), 255 * t, 230 * t ** 3, 255],
+        4 * j,
+      );
+    }
+    ctx.putImageData(frame, 0, 0);
+  });
+}
+
 function render() {
   pending = false;
   const r = Optics.evaluate(s),
     m = selected();
 
   current = r;
+  vehicleInfo('vehicle', r.car, r.views);
+  vehicleInfo('following', r.following, r.views);
+  reflectionLayer(r);
   $('#probe').hidden = true;
   if (Spatial.isMap()) {
     Render.road(road, s, r, drag);
@@ -62,6 +144,7 @@ function render() {
   if (!Spatial.isMap()) Spatial.sync(s, r);
   for (const [group, value] of [
     ['vehicle', s.vehicle],
+    ['following', s.following],
     ['beam', s.beam],
     ['view', s.active],
   ]) {
@@ -73,7 +156,7 @@ function render() {
     (el, i) => (el.textContent = (s.active === 1 ? ['Left', 'Right'] : ['Inward', 'Outward'])[i]),
   );
   $$('[data-layer]').forEach((el) => (el.checked = s.layers[el.dataset.layer]));
-  $('#eyeHeight').min = (r.car.eye - 0.25).toFixed(2);
+  $('#eyeHeight').min = (r.car.eye - 0.25).toFixed(3);
   $('#eyeHeight').max = (r.car.roof - 0.04).toFixed(2);
   $('#glassWidth').max = s.active === 1 ? 340 : 235;
   $('#radius').closest('.slider').hidden = m.type === 'Flat';
@@ -96,7 +179,7 @@ function render() {
               : ['reflectance', 'night', 'glass', 'outputScale'].includes(id)
                 ? v + '%'
                 : (id === 'offset' || id === 'eyeX' ? sign : '') +
-                  v.toFixed(id === 'behind' ? 1 : 2) +
+                  v.toFixed(id === 'behind' ? 1 : id === 'eyeHeight' ? 3 : 2) +
                   ' m';
     $('output[for=' + id + ']').textContent = label;
   });
@@ -172,15 +255,15 @@ function update() {
     requestAnimationFrame(render);
   }
 }
-$$('[data-vehicle]').forEach((b) => {
-  b.insertAdjacentHTML('afterbegin', Art.profile(b.dataset.vehicle));
-  b.onclick = () => {
-    s.vehicle = b.dataset.vehicle;
-    s.eyeHeight = Optics.vehicles[s.vehicle].eye;
-    Optics.place(s, s.behind, s.offset);
-    update();
-  };
-});
+for (const role of ['vehicle', 'following']) {
+  $$('[data-' + role + ']').forEach((b) => {
+    b.insertAdjacentHTML('afterbegin', Art.profile(b.dataset[role]));
+    b.onclick = () => {
+      Optics.selectVehicle(s, role, b.dataset[role]);
+      update();
+    };
+  });
+}
 $$('[data-view]').forEach(
   (b) =>
     (b.onclick = () => {
@@ -264,7 +347,8 @@ let drag = null,
   current = null;
 function onCar(p) {
   return (
-    Math.abs(s.behind - p.behind) < 2.45 && Math.abs(s.offset - p.offset) < Math.max(1.13, 22 / p.u)
+    Math.abs(s.behind - p.behind) < current.following.l / 2 + 0.05 &&
+    Math.abs(s.offset - p.offset) < Math.max(current.following.span / 2, 22 / p.u)
   );
 }
 road.onpointerdown = (e) => {
@@ -318,7 +402,7 @@ road.onpointermove = (e) => {
   const offset = Math.round((p.offset + drag.x) * 20) / 20;
   const distance = Math.min(
     Math.round((p.behind + drag.y) * 10) / 10,
-    Math.floor((drag.cx / drag.u - 2.31) * 10) / 10,
+    Math.floor((drag.cx / drag.u - current.following.l / 2 - 0.05) * 10) / 10,
   );
   Optics.place(s, distance, offset, false);
   update();

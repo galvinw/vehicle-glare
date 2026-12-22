@@ -8,7 +8,7 @@ const Fit = ((O, T) => {
   function aperture(m) {
     const { p, d } = ray(m, 0, 0);
     const t = (m.car.window - p.y) / d.y;
-    return { x: p.x + t * d.x, z: p.z + t * d.z - (m.car.roof + m.car.sill) / 2 };
+    return { x: p.x + t * d.x, z: p.z + t * d.z - (m.car.windowTop + m.car.sill) / 2 };
   }
   // Fraction of the horizontal centerline occupied by the car, from the inboard edge.
   function strip(m) {
@@ -35,7 +35,7 @@ const Fit = ((O, T) => {
     if (i === 1) {
       const m = mirror(p, i),
         c = m.car;
-      const target = O.V(0, c.window, (c.roof + c.sill) / 2);
+      const target = O.V(0, c.window, (c.windowTop + c.sill) / 2);
       const incoming = sub(target, m.center),
         outgoing = sub(m.eye, m.center);
       const normal = O.add(

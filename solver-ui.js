@@ -220,7 +220,7 @@
     base = structuredClone(s);
     dimOption.checked = false;
     $('#scenario').textContent = [
-      s.vehicle,
+      s.vehicle + ' · ' + s.following + ' following',
       s.behind + ' m behind',
       s.offset === 0 ? 'Centered' : Math.abs(s.offset) + ' m ' + (s.offset < 0 ? 'left' : 'right'),
       ['Lights off', 'Low beam', 'High beam'][s.beam],
@@ -236,7 +236,7 @@
     if (cached?.key === JSON.stringify(base)) return done(cached.result);
     if (location.protocol === 'file:' || !window.Worker) return setTimeout(fallback, 40);
     try {
-      run = new Worker('solve-worker.js?v=flux1');
+      run = new Worker('solve-worker.js?v=cars1');
       run.onmessage = ({ data }) => {
         if (data.result) {
           stop();

@@ -57,6 +57,23 @@ The arrow keys move the orange car with the road focused. Positive lateral offse
 
 Distances are in metres. The axes are right, rearward and up. The vehicle pose and light inputs describe a static scene. Numerical values come from the optical model. Screen colors and the plan-view sprites are illustrations.
 
+### Vehicle references and assumptions
+
+Select Sedan, SUV or Pickup independently for either vehicle. **Specs** lists the source, the assumed class averages and calculated distances. All dimensions below are in metres, rounded to the nearest millimetre for display.
+
+| Preset and source | Length | Body width | Height | Outside span with mirrors |
+|---|---:|---:|---:|---:|
+| [Tesla Model 3 RWD](https://www.tesla.com/ownersmanual/model3/en_us/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html) | 4.720 | 1.850 | 1.440 | 2.089 |
+| [2025 Ford Explorer Active](https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2025/specs/2025-Ford-Explorer-Technical-Specs.pdf#page=2) | 5.047 | 2.004 | 1.768 | 2.268 |
+| [2025 Ford F-150 Lightning](https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2025/specs/2025-Ford-F-150-Lightning-Technical-Specifications.pdf#page=2) (Ford preproduction estimates) | 5.911 | 2.032 | 1.994 | 2.438 |
+
+The optical positions are historical class averages. Sedan uses passenger car averages. SUV and Pickup use the light truck averages.
+
+- [UMTRI-2003-18, tables 3–4](https://deepblue.lib.umich.edu/bitstream/handle/2027.42/55185/UMTRI-2003-18.pdf#page=23) gives eye height (1.084 / 1.400 m), side glass center height (0.939 / 1.183 m) and forward distance from the eye to the side mirrors (0.553 / 0.595 m).
+- [UMTRI-2005-25, table 11](https://deepblue.lib.umich.edu/bitstream/handle/2027.42/57449/99205.pdf?sequence=1#page=17) supplies interior mirror height (1.19 / 1.48 m) and lamp height (0.66 / 0.89 m).
+
+The side pivot lies halfway from the body edge to the housing tip. Center spacing is the average of body width and outside span. The eye starts 0.38 m left of center and 0.23 m behind the vehicle midpoint. The interior mirror sits 22.5% of vehicle length forward of the midpoint. The displayed eye distances are Euclidean distances to glass centers. Lamp spacing is 75% of body width rounded to a centimetre. Cabin dimensions, apertures, trim and the side obstruction plane at 46% of body width from the center are approximations. These example profiles do not reproduce a specific trim’s glass or beam optics. Switching the primary vehicle resets eye height. Switching the following vehicle resets lamp height. The minimum separation adjusts for both bodies.
+
 ### Mirror and vehicle geometry
 
 Each mirror is a finite rectangular aperture cut into a plane or convex sphere. The default side and rear apertures are 195 × 125 mm and 255 × 72 mm. Convex and wide-angle presets start at radii of 1.35 m and 0.78 m. The neutral normal bisects the directions from the glass center to a reference eye and to the target direction (16° outward for the sides, straight rearward inside, 3° down). Yaw and tilt rotate the actual normal. Changing eye position leaves the glass fixed.
@@ -79,7 +96,7 @@ Each table has 25 rows from −5° to +7° elevation by 0.5°, and 45 horizontal
 
 For each mirror pixel that hits an emitting aperture, the display uses directional candela divided by projected area and multiplied by glass reflectance and window transmission. The visible luminance mask for each lamp drives a soft halo using three Gaussian widths in apparent angle. The exposure, halo widths and color are illustrative. They do not enter the illuminance or contrast calculation. The exterior camera uses a separate lamp marker with extra glow in measured directions.
 
-The orange car has two 160 × 70 mm uniformly emitting apertures spaced 1.38 m apart. Each is in the forward-facing plane of the car. The far-field distribution is divided equally among area samples. This is an assumed near-field representation, since spatially resolved luminance measurements are unavailable. The initial grid is 16 × 8 per lamp per mirror, refined to 48 × 24 for detected partial clipping. A perimeter check looks for narrow slivers when the initial grid is entirely open or blocked. Disagreement triggers 96 × 48 sampling. An illuminated perimeter hit with no resolved interior samples is marked unknown. Even this finite grid may miss very small features.
+The orange car has two 160 × 70 mm uniformly emitting apertures spaced according to its selected profile. Each is in the forward-facing plane of the car. The far-field distribution is divided equally among area samples. This is an assumed near-field representation, since spatially resolved luminance measurements are unavailable. The initial grid is 16 × 8 per lamp per mirror, refined to 48 × 24 for detected partial clipping. A perimeter check looks for narrow slivers when the initial grid is entirely open or blocked. Disagreement triggers 96 × 48 sampling. An illuminated perimeter hit with no resolved interior samples is marked unknown. Even this finite grid may miss very small features.
 
 ### Light reaching the eye
 
@@ -95,6 +112,8 @@ One mirror reflection and one window transmission are assumed. The default refle
 The **amber plan layer** is separate from the eye measurement. It shows direct illuminance on a rear-facing vertical detector at the chosen map height, using the point-source cosine law and an opaque vehicle footprint. It is an empty-road probe with a simplified shadow. Its brightness scales with log(1 + lux). Violet dots mark directions outside the table. Hover over the road to read lux. The mirror paths use the finite sources and actual modeled apertures, independently of the display layer.
 
 ### Total reflected light
+
+Enable **Layers → Mirror reflections** to inspect the light across each glass surface. The three maps show reflected luminous exitance sampled on a 36 × 16 mirror grid with 10 × 6 samples per lamp. Each cell uses a fixed log scale from black at zero through amber to white at 100 lm/m². Violet flags missing beam data. The per-mirror lumen reading integrates over actual curved surface area and reports unknown if the beam data is incomplete. The top view highlights the mounts and exterior 3D views apply the map to the glass. Driver view keeps the optical images. **Headlight paths** shows paths to the modeled eye separately.
 
 **Eye (lx)** measures illuminance at the simulated driver’s eye. **Total (lm)** measures luminous flux leaving all three glass surfaces in all directions from the modeled headlights. Changing the eye position can change the first without affecting the second. A lower total alone cannot establish a reduction in glare at any specific location. The model does not evaluate another driver’s eyes.
 

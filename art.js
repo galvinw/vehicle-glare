@@ -15,9 +15,8 @@ const Art = (() => {
         : 'M31 17L47 10L55 9L53 18ZM58 9L70 11L85 19L56 18Z';
     return `<svg viewBox="0 0 120 42" aria-hidden="true"><path d="${shape}" fill="currentColor"/><path d="${glass}" fill="#222932"/><path d="M8 25L109 24L108 28H8" opacity=".22"/><path stroke="#fff" stroke-width="2" d="M104 23L111 25"/><path stroke="#fa7252" stroke-width="2.5" d="M7 22L12 22"/>${[26, 93].map((x) => `<circle cx="${x}" cy="31" r="9" fill="#12161d"/><circle cx="${x}" cy="31" r="5.6" fill="currentColor"/><circle cx="${x}" cy="31" r="2.7" fill="#505762"/>`).join('')}</svg>`;
   };
-  function plan(name) {
-    const orange = name === 'orange',
-      suv = name === 'SUV',
+  function plan(name, orange = false) {
+    const suv = name === 'SUV',
       truck = name === 'Pickup';
     const colors = orange
       ? [
@@ -87,7 +86,10 @@ const Art = (() => {
     return img;
   }
   const cars = Object.fromEntries(
-    ['Sedan', 'SUV', 'Pickup', 'orange'].map((name) => [name, plan(name)]),
+    Object.keys(Optics.vehicles).flatMap((name) => [
+      [name, plan(name)],
+      ['orange' + name, plan(name, true)],
+    ]),
   );
   function glow(c, x, y, r, rgb, amount = 1) {
     let g = c.createRadialGradient(x, y, 0, x, y, r);

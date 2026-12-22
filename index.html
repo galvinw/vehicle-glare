@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#101317" />
     <title>Mirror Lab · Vehicle glare simulator</title>
     <link rel="icon" href="mark.svg" />
-    <link rel="stylesheet" href="style.css?v=flux1" />
+    <link rel="stylesheet" href="style.css?v=cars1" />
   </head>
   <body>
     <header>
@@ -79,8 +79,15 @@
             >
             <label><input type="checkbox" data-layer="blind" />Blind spots</label>
             <label><input type="checkbox" data-layer="paths" />Headlight paths</label>
-            <label id="cutaway"><input type="checkbox" id="xray" />See through body</label>
+            <label><input type="checkbox" data-layer="reflections" />Mirror reflections</label
+            ><label id="cutaway"><input type="checkbox" id="xray" />See through body</label>
             <label><input type="checkbox" data-layer="distance" />Distance guide</label>
+          </div>
+          <div id="reflectionKey" hidden>
+            <strong>Reflected light <span>· all directions</span></strong>
+            <div>Left<canvas></canvas><b></b></div>
+            <div>Center<canvas></canvas><b></b></div>
+            <div>Right<canvas></canvas><b></b></div>
           </div>
           <div id="blindWarning" hidden></div>
           <div class="dragHint"><i data-icon="move"></i>Drag the orange car</div>
@@ -106,11 +113,15 @@
             <button data-vehicle="SUV">SUV</button>
             <button data-vehicle="Pickup">Pickup</button>
           </div>
+          <details class="vehicleSpecs" id="vehicleSpecs">
+            <summary><span></span><i data-icon="down"></i></summary>
+            <div></div>
+          </details>
           <details>
             <summary>Eye position & map height<i data-icon="down"></i></summary>
             <div class="slider">
               <label for="eyeHeight">Eye height<output for="eyeHeight"></output></label
-              ><input type="range" id="eyeHeight" min="0.9" max="1.83" step="0.01" />
+              ><input type="range" id="eyeHeight" min="0.9" max="1.83" step="0.001" />
             </div>
             <div class="slider">
               <label for="eyeX">Eye position across car<output for="eyeX"></output></label
@@ -204,6 +215,15 @@
         </section>
         <section id="lightPanel">
           <h2><i data-icon="beam"></i>Following vehicle</h2>
+          <div id="followingCars" class="choices" role="group" aria-label="Following vehicle type">
+            <button data-following="Sedan">Sedan</button>
+            <button data-following="SUV">SUV</button>
+            <button data-following="Pickup">Pickup</button>
+          </div>
+          <details class="vehicleSpecs" id="followingSpecs">
+            <summary><span></span><i data-icon="down"></i></summary>
+            <div></div>
+          </details>
           <div class="segmented" role="group" aria-label="Headlights">
             <button data-beam="0">Off</button
             ><button data-beam="1"><i data-icon="low"></i>Low beam</button
@@ -222,7 +242,7 @@
             <summary>Headlight settings<i data-icon="down"></i></summary>
             <div class="slider">
               <label for="height">Lamp height<output for="height"></output></label
-              ><input type="range" id="height" min=".45" max="1.5" step=".05" />
+              ><input type="range" id="height" min=".45" max="1.5" step=".01" />
             </div>
             <div class="slider">
               <label for="aim">Horizontal aim<output for="aim"></output></label
@@ -444,6 +464,13 @@
         entire three-dimensional vehicle. They can show a roof or edge even when the center is hidden.
       </p>
       <p>
+        In Layers, turn on Mirror reflections to see the light reflected at each mirror. Each map shows
+        the glass from edge to edge. Black means zero, amber to white means increasing light up to 100
+        lm/m² on a logarithmic scale, and violet means missing beam data. The numbers sum the light
+        reflected in all directions in lumens. Headlight paths separately shows light reaching your eye.
+        The maps cannot determine exposure at another vehicle.
+      </p>
+      <p>
         The amber overlay shows direct illuminance on a rear-facing vertical surface at the slice height,
         on a logarithmic scale. Point at the road for a reading. Violet dots indicate missing angular
         data. Gold lines show sample rays to the eye. Dashed violet paths lack photometry.
@@ -472,18 +499,18 @@
         >Equations and limits ↗</a
       >
     </dialog>
-    <script src="photometry.js"></script>
-    <script src="model.js?v=flux1"></script>
-    <script src="trace.js?v=orbit1"></script>
-    <script src="art.js"></script>
-    <script src="scene.js"></script>
-    <script src="fit.js?v=flux1"></script>
+    <script src="photometry.js?v=cars1"></script>
+    <script src="model.js?v=cars1"></script>
+    <script src="trace.js?v=cars1"></script>
+    <script src="art.js?v=cars1"></script>
+    <script src="scene.js?v=cars1"></script>
+    <script src="fit.js?v=cars1"></script>
     <script src="vendor/engine.js"></script>
-    <script src="vehicles.js?v=orbit1"></script>
-    <script src="spatial.js?v=orbit1"></script>
-    <script src="app.js?v=flux1"></script>
-    <script src="guide.js"></script>
-    <script src="optimize.js?v=flux1"></script>
-    <script src="solver-ui.js?v=flux1"></script>
+    <script src="vehicles.js?v=cars1"></script>
+    <script src="spatial.js?v=cars1"></script>
+    <script src="app.js?v=cars1"></script>
+    <script src="guide.js?v=cars1"></script>
+    <script src="optimize.js?v=cars1"></script>
+    <script src="solver-ui.js?v=cars1"></script>
   </body>
 </html>

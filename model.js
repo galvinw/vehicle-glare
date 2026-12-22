@@ -14,55 +14,111 @@ const Optics = (() => {
       return V(a.x / d, a.y / d, a.z / d);
     };
   const up = V(0, 0, 1);
+  // Manufacturer body dimensions, class-average optics and modeled details
+  // are kept separate. The same profile is used on either side of the scene.
+  const carClass = {
+    eye: 1.084,
+    sideHeight: 0.939,
+    sideAhead: 0.553,
+    insideHeight: 1.19,
+    lampHeight: 0.66,
+  };
+  const truckClass = {
+    eye: 1.4,
+    sideHeight: 1.183,
+    sideAhead: 0.595,
+    insideHeight: 1.48,
+    lampHeight: 0.89,
+  };
+  const inch = 0.0254;
   const vehicles = {
     Sedan: {
-      w: 1.82,
-      l: 4.68,
-      eye: 1.17,
+      ...carClass,
+      name: 'Tesla Model 3 RWD',
+      w: 1.85,
+      l: 4.72,
+      roof: 1.44,
+      span: 2.089,
+      source:
+        'https://www.tesla.com/ownersmanual/model3/en_us/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html',
       window: 1.57,
       aperture: 0.76,
       sill: 0.91,
-      roof: 1.42,
       deck: 0.8,
+      hood: 0.91,
+      cabinEnd: 0.88,
+      roofEnd: 0.7,
+      roofRatio: 0.744,
     },
     SUV: {
-      w: 1.94,
-      l: 4.9,
-      eye: 1.48,
+      ...truckClass,
+      name: '2025 Ford Explorer Active',
+      w: 78.9 * inch,
+      l: 198.7 * inch,
+      roof: 69.6 * inch,
+      span: 89.3 * inch,
+      source:
+        'https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2025/specs/2025-Ford-Explorer-Technical-Specs.pdf#page=2',
       window: 1.94,
       aperture: 0.82,
       sill: 1.02,
-      roof: 1.73,
       deck: 1.02,
+      hood: 1.1,
+      cabinEnd: 0.945,
+      roofEnd: 0.91,
+      roofRatio: 0.808,
     },
     Pickup: {
-      w: 2.02,
-      l: 5.55,
-      eye: 1.56,
+      ...truckClass,
+      name: '2025 Ford F-150 Lightning',
+      w: 80 * inch,
+      l: 232.7 * inch,
+      roof: 78.5 * inch,
+      windowTop: 1.85,
+      span: 96 * inch,
+      source:
+        'https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2025/specs/2025-Ford-F-150-Lightning-Technical-Specifications.pdf#page=2',
       window: 1.08,
       aperture: 0.69,
       sill: 1.14,
-      roof: 1.82,
       deck: 1.12,
+      hood: 1.18,
+      cabinEnd: 0.683,
+      roofEnd: 0.671,
+      roofRatio: 0.808,
     },
   };
-  const target = { w: 1.84, l: 4.52 },
-    lampW = 0.16,
+  for (const v of Object.values(vehicles)) {
+    // Approximate glass center halfway between the door and housing tip.
+    v.windowTop ??= v.roof;
+    v.pivotX = (v.w + v.span) / 4;
+    v.lampGap = Math.round(0.75 * v.w * 100) / 100;
+  }
+  const lampW = 0.16,
     lampH = 0.07;
+  function selectVehicle(s, role, type) {
+    if (!Object.hasOwn(vehicles, type) || !['vehicle', 'following'].includes(role)) return;
+    if (s[role] === type) return;
+    s[role] = type;
+    if (role === 'following') s.height = vehicles[type].lampHeight;
+    else s.eyeHeight = vehicles[type].eye;
+    place(s, s.behind, s.offset);
+  }
   function defaults() {
     return {
       vehicle: 'Sedan',
+      following: 'Sedan',
       active: 1,
       behind: 10,
       offset: 0,
       beam: 1,
       aim: 0,
-      height: 0.8,
+      height: vehicles.Sedan.lampHeight,
       pitch: 0,
       age: 40,
       pigment: 0.5,
       background: 1,
-      eyeHeight: 1.17,
+      eyeHeight: vehicles.Sedan.eye,
       eyeX: -0.38,
       slice: 1.1,
       glass: 80,
@@ -78,14 +134,22 @@ const Optics = (() => {
         reflectance: 80,
         night: 4,
       })),
-      layers: { coverage: true, blind: true, paths: true, distance: true, light: true },
+      layers: {
+        reflections: false,
+        coverage: true,
+        blind: true,
+        paths: true,
+        distance: true,
+        light: true,
+      },
     };
   }
   function place(s, behind, offset) {
-    const v = vehicles[s.vehicle];
+    const v = vehicles[s.vehicle],
+      target = vehicles[s.following];
     s.offset = clamp(+offset.toFixed(2), -4.35, 4.35);
     const min =
-      Math.abs(s.offset) < (v.w + target.w) / 2 + 0.25
+      Math.abs(s.offset) < (v.span + target.span) / 2 + 0.02
         ? Math.ceil(((v.l + target.l) / 2 + 0.15) * 10) / 10
         : 0;
     s.behind = clamp(+behind.toFixed(2), min, 25);
@@ -115,7 +179,8 @@ const Optics = (() => {
     const axis = V(Math.sin(h) * Math.cos(v), -Math.cos(h) * Math.cos(v), Math.sin(v)),
       east = V(Math.cos(h), Math.sin(h), 0),
       vert = cross(axis, east);
-    return [-0.69, 0.69].map((dx) => ({
+    const target = vehicles[s.following];
+    return [-target.lampGap / 2, target.lampGap / 2].map((dx) => ({
       ...V(s.offset + dx, s.behind - target.l / 2, s.height),
       axis,
       east,
@@ -142,9 +207,9 @@ const Optics = (() => {
       settings = s.mirrors[i],
       side = i - 1;
     const center = V(
-      side * (car.w / 2 + 0.13),
-      -car.l * (side ? 0.189 : 0.225),
-      car.eye + (side ? -0.12 : 0.12),
+      side * car.pivotX,
+      side ? -0.23 - car.sideAhead : -car.l * 0.225,
+      side ? car.sideHeight : car.insideHeight,
     );
     const eye = V(s.eyeX, -0.23, s.eyeHeight);
     // Keep the mechanical zero fixed when moving the driver.
@@ -196,7 +261,7 @@ const Optics = (() => {
   function throughWindow(m, p) {
     const c = m.car;
     if (m.side) {
-      const t = ((m.side * c.w) / 2 - m.eye.x) / (p.x - m.eye.x);
+      const t = (m.side * c.w * 0.46 - m.eye.x) / (p.x - m.eye.x);
       const y = m.eye.y + t * (p.y - m.eye.y),
         z = m.eye.z + t * (p.z - m.eye.z);
       if (t < 0 || t > 1 || y < -c.l * 0.22 || y > 0.32 || z < c.eye - 0.33 || z > c.roof) return false;
@@ -218,7 +283,7 @@ const Optics = (() => {
     const c = m.car;
     if (m.side) {
       return (
-        m.side * p.x + (Math.min(0, m.side * d.x) * (Math.min(c.l / 2, endY) - p.y)) / d.y >= c.w / 2
+        m.side * p.x + (Math.min(0, m.side * d.x) * (Math.min(c.l / 2, endY) - p.y)) / d.y >= c.w * 0.46
       );
     }
     // At large interior yaw angles the first exit may be side glass.
@@ -238,7 +303,7 @@ const Optics = (() => {
     return (
       Math.abs(p.x + t * d.x) <= c.aperture &&
       p.z + t * d.z >= c.sill &&
-      p.z + t * d.z <= c.roof &&
+      p.z + t * d.z <= c.windowTop &&
       p.z + ((c.l / 2 - p.y) * d.z) / d.y >= c.deck
     );
   }
@@ -395,7 +460,7 @@ const Optics = (() => {
   // Luminous flux reflected across the entire aperture in all directions.
   // Integrate incident illuminance times true surface area and reflectance.
   // Only an interior mirror receives the light through a modeled window.
-  function reflectedFlux(m, lamps, nu = 18, nv = 8, nx = 6, nz = 3) {
+  function reflectedFlux(m, lamps, nu = 18, nv = 8, nx = 6, nz = 3, cells = null) {
     const sources = [];
     for (const lamp of lamps) {
       if (!lamp.beam || !lamp.gain) continue;
@@ -408,24 +473,43 @@ const Optics = (() => {
           });
         }
     }
-    if (!sources.length) return 0;
+    if (!sources.length) {
+      cells?.fill(0);
+      return 0;
+    }
+    const factor = (m.rho * (m.side ? 1 : m.tau)) / (nx * nz);
     let sum = 0;
     for (let i = 0; i < nu; i++)
       for (let j = 0; j < nv; j++) {
         const { p, n } = surface(m, m.width * ((i + 0.5) / nu - 0.5), m.height * ((j + 0.5) / nv - 0.5));
         const areaFactor = 1 / dot(n, m.n);
+        let local = 0;
         for (const { lamp, x, z } of sources) {
           if (lamp.y <= p.y) continue;
           const d = V(x - p.x, lamp.y - p.y, z - p.z);
           const projected = dot(n, d);
           if (projected <= 0 || !sourceClear(m, p, d, lamp.y)) continue;
           const cd = candela(lamp, -d.x, -d.y, -d.z);
-          if (cd === null) return null;
+          if (cd === null) {
+            if (!cells) return null;
+            local = NaN;
+            break;
+          }
           const r2 = dot(d, d);
-          sum += (cd * projected * areaFactor) / (r2 * Math.sqrt(r2));
+          local += (cd * projected) / (r2 * Math.sqrt(r2));
         }
+        if (cells) cells[(nv - 1 - j) * nu + i] = local * factor;
+        sum += local * areaFactor;
       }
-    return (sum * m.width * m.height * m.rho * (m.side ? 1 : m.tau)) / (nu * nv * nx * nz);
+    return Number.isFinite(sum) ? (sum * factor * m.width * m.height) / (nu * nv) : null;
+  }
+  // Reflected luminous exitance at the glass. No recipient is assumed.
+  function reflectionMap(m, lamps) {
+    const width = 36,
+      height = 16,
+      cells = new Float32Array(width * height);
+    const flux = reflectedFlux(m, lamps, width, height, 10, 6, cells);
+    return { width, height, cells, flux };
   }
   function totalFlux(s) {
     const lamps = emitters(s);
@@ -450,7 +534,7 @@ const Optics = (() => {
     const paths = views.flatMap((m) => m.paths);
     const veil = paths.some((p) => p.veil === null) ? null : paths.reduce((a, p) => a + p.veil, 0);
     const loss = veil === null ? null : veil / (s.background + veil);
-    return { car, lamps, views, lux, veil, loss };
+    return { car, following: vehicles[s.following], lamps, views, lux, veil, loss };
   }
   return {
     rad,
@@ -461,7 +545,7 @@ const Optics = (() => {
     dot,
     len,
     vehicles,
-    target,
+    selectVehicle,
     defaults,
     place,
     intensity,
@@ -477,6 +561,7 @@ const Optics = (() => {
     integrate,
     exposure,
     reflectedFlux,
+    reflectionMap,
     totalFlux,
     evaluate,
     lampW,

@@ -1691,3 +1691,143 @@ aside section {
     font-size: 11px;
   }
 }
+#followingCars button[aria-pressed='true'] {
+  background: #382c21;
+  color: #ffc57d;
+  border-color: #ffa449;
+}
+#followingCars button {
+  height: 66px;
+}
+.vehicleSpecs {
+  margin: 6px 0;
+}
+.vehicleSpecs summary {
+  font-size: 12px;
+  color: #c9d6e3;
+}
+.vehicleSpecs div {
+  background: #10151b;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #bbc7d4;
+  line-height: 1.55;
+}
+.vehicleSpecs b {
+  display: block;
+  margin-top: 15px;
+  color: #f3f7fa;
+}
+.vehicleSpecs b:first-child {
+  margin: 0;
+}
+.vehicleSpecs a {
+  color: var(--mint);
+  text-underline-offset: 3px;
+}
+.vehicleSpecs dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin: 5px 0;
+  gap: 4px;
+}
+.vehicleSpecs dd {
+  margin: 0;
+  text-align: right;
+  color: white;
+  font-variant-numeric: tabular-nums;
+}
+.vehicleSpecs p {
+  margin: 9px 0 0;
+}
+#reflectionKey {
+  position: absolute;
+  pointer-events: none;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 13px;
+  border: 1px solid #49535f;
+  border-radius: 11px;
+  background: #11161df5;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 11px;
+  color: #c1cbd8;
+  text-align: center;
+  white-space: nowrap;
+}
+#reflectionKey strong {
+  color: white;
+  text-align: left;
+  font-size: 12px;
+}
+#reflectionKey strong span {
+  display: block;
+  color: #abb7c5;
+  font-weight: 400;
+  margin-top: 3px;
+}
+#reflectionKey b {
+  font-weight: 550;
+  color: #ffda96;
+  font-variant-numeric: tabular-nums;
+}
+#reflectionKey canvas {
+  display: block;
+  width: 66px;
+  height: 26px;
+  margin: 4px auto;
+  border-radius: 4px;
+  outline: 1px solid #58636c;
+}
+#reflectionKey[hidden],
+.seated #reflectionKey,
+#road:has(#reflectionKey:not([hidden])) :is(.dragHint, #cameraHint) {
+  display: none !important;
+}
+#reflectionKey:not([hidden]) + #blindWarning {
+  bottom: 102px;
+}
+@container (max-width:735px) {
+  #reflectionKey {
+    gap: 9px;
+    bottom: 6px;
+    padding: 6px 9px;
+  }
+  #reflectionKey strong {
+    display: none;
+  }
+  #reflectionKey:not([hidden]) + #blindWarning {
+    bottom: 89px;
+  }
+  #road:has(#reflectionKey:not([hidden])) #sliceLink {
+    display: none;
+  }
+  .spatial #reflectionKey {
+    bottom: 60px;
+  }
+}
+@container (max-width:520px) {
+  #reflectionKey,
+  .spatial #reflectionKey {
+    bottom: auto;
+    top: 50%;
+    transform: translateY(-40%);
+    left: 7px;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 5px;
+    font-size: 10px;
+  }
+  #reflectionKey canvas {
+    width: 52px;
+    height: 21px;
+    margin: 3px auto;
+  }
+  #reflectionKey:not([hidden]) + #blindWarning {
+    bottom: 5px;
+  }
+}

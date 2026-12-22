@@ -115,7 +115,7 @@ const Vehicles = (() => {
       b = c.l / 2,
       truck = type === 'Pickup',
       sedan = type === 'Sedan',
-      h = following ? 0.994 : c.eye - 0.28,
+      h = following ? c.hood : c.sideHeight - 0.135,
       top = c.roof;
     const enamel = paint(following ? 0xf86419 : 0xd6e2ed, { shininess: 72, specular: 0xa9bfd2 }),
       black = paint(0x111923),
@@ -202,11 +202,11 @@ const Vehicles = (() => {
       box(shell, black, side * 0.621, h * 0.413, -b + 0.034, 0.186, h * 0.18, 0.066, 0.021);
       box(shell, chrome, side * 0.621, h * 0.437, -b, 0.132, 0.012, 0.008);
     }
-    const end = truck ? c.window : sedan ? b * 0.76 : b * 0.89,
-      endTop = truck ? end - 0.07 : sedan ? b * 0.4 : end - 0.17,
+    const end = c.l * (c.cabinEnd - 0.5),
+      endTop = c.l * (c.roofEnd - 0.5),
       start = -b * 0.622,
       startTop = -b * 0.43,
-      roofWidth = sedan ? 0.744 : 0.808;
+      roofWidth = c.roofRatio;
     const edge = (sign, roof, z) => [
       sign * a * (roof ? roofWidth : 0.92),
       roof ? top - 0.031 : h * (z > 0 ? 1.034 : 1),
@@ -293,7 +293,7 @@ const Vehicles = (() => {
         arch.rotation.y = pi / 2;
         wheel(group, side * (a - 0.104), z, radius);
       }
-      const x = side * 0.69;
+      const x = (side * c.lampGap) / 2;
       if (!following) box(shell, black, x, h * 0.743, -b + 0.018, 0.365, 0.146, 0.096, 0.034);
       if (!following) box(shell, white, x, h * 0.78, -b - 0.034, 0.31, 0.033, 0.012, 0.006);
       box(shell, black, side * a * 0.62, h * 0.813, b - 0.017, a * 0.58, 0.131, 0.085, 0.028);
@@ -310,7 +310,18 @@ const Vehicles = (() => {
           [side * a * 0.676, top + 0.033, endTop - 0.08],
           0.023,
         );
-      if (following) box(shell, enamel, side * (a + 0.072), h + 0.12, -0.85, 0.198, 0.117, 0.126, 0.042);
+      if (following)
+        box(
+          shell,
+          enamel,
+          side * c.pivotX,
+          c.sideHeight,
+          -0.23 - c.sideAhead,
+          (c.span - c.w) / 2,
+          0.117,
+          0.126,
+          0.042,
+        );
     }
     if (truck) box(shell, black, 0, h * 1.041, (b + end) / 2, c.w - 0.31, 0.038, b - end - 0.14, 0.01);
     box(shell, black, 0, h * 0.55, -b, 0.99, h * 0.44, 0.072, 0.034);
