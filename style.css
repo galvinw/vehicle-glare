@@ -1153,3 +1153,177 @@ aside section {
 #checkStep label.row input {
   flex: none;
 }
+
+/* Camera switcher stays out of the map's vehicle and distance hit areas. */
+#road {
+  container-type: inline-size;
+}
+#cameras,
+#compactCamera,
+#cameraTools,
+#cameraHint,
+#cameraError {
+  position: absolute;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid #414955;
+  background: #151a21f5;
+  color: #c7d0dc;
+  border-radius: 11px;
+  box-shadow: 0 3px 18px #0003;
+  font-size: 12px;
+  font-weight: 550;
+}
+#cameras,
+#compactCamera {
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+#cameras {
+  display: flex;
+  white-space: nowrap;
+}
+#cameras button,
+#cameraTools button {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  gap: 5px;
+}
+#cameras [aria-pressed='true'],
+#cameraTools [aria-pressed='true'] {
+  color: #83f9e6;
+  background: #234541;
+}
+#cameras i,
+#compactCamera i:first-child {
+  color: var(--mint);
+}
+#space {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline-offset: -3px;
+  cursor: grab;
+}
+#space:active {
+  cursor: grabbing;
+}
+#compactCamera,
+#cameraTools,
+#cameraHint,
+#space,
+#road:not(.spatial) #layers #cutaway,
+.spatial :is(#scene, #handle, #probe, #blindWarning, .dragHint, #sliceLink),
+.spatial #layers label:has(:is([data-layer='light'], [data-layer='distance'], [data-layer='blind'])),
+.seated :is(#layerButton, #layers, #frameCars) {
+  display: none !important;
+}
+.spatial #space {
+  display: block !important;
+}
+.spatial :is(#cameraTools, #cameraHint) {
+  display: flex !important;
+  bottom: 17px;
+}
+#cameraTools {
+  right: 19px;
+}
+#cameraTools button:not(:first-child) {
+  font-size: 19px;
+  width: 33px;
+  padding: 0;
+}
+#cameraHint {
+  left: 19px;
+  padding: 9px 12px;
+  pointer-events: none;
+}
+#cameraError {
+  top: 27%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px;
+  width: min(90%, 310px);
+}
+#compactCamera select {
+  background: none;
+  border: none;
+  padding: 0 19px 0 24px;
+  height: 29px;
+  width: 115px;
+  font-size: 12px;
+  font-weight: 600;
+  appearance: none;
+}
+#compactCamera option {
+  color: white;
+  background: #171c22;
+}
+#compactCamera i {
+  position: absolute;
+  right: 6px;
+  pointer-events: none;
+}
+#compactCamera i:first-child {
+  left: 7px;
+}
+@media (max-height: 820px) {
+  #cameras,
+  #compactCamera {
+    top: 13px;
+  }
+}
+@container (max-width:955px) {
+  #cameras {
+    display: none;
+  }
+  #road #compactCamera {
+    display: flex !important;
+    left: 56%;
+  }
+}
+@container (max-width:610px) {
+  #road #compactCamera {
+    left: auto;
+    right: 10px;
+    transform: none;
+    top: 10px;
+    padding: 2px;
+  }
+  #road #layerButton {
+    top: 54px;
+    right: 10px;
+  }
+  #road #layers {
+    top: 93px;
+    right: 10px;
+  }
+  #road #cameraHint {
+    display: none !important;
+  }
+  #road #cameraTools {
+    bottom: 9px;
+    right: 10px;
+  }
+}
+@container (max-width:350px) {
+  #road #compactCamera select {
+    width: 97px;
+    padding-left: 6px;
+  }
+  #compactCamera i:first-child {
+    display: none;
+  }
+}
+#road:not(.seated) #straight {
+  display: none;
+}
+#cameraTools #straight {
+  width: auto;
+  font-size: 12px;
+  padding: 0 10px;
+}

@@ -287,3 +287,99 @@ test('At large swivel, an unobstructed interior view through side glass is recip
   assert.ok(h);
   close(len(sub(h.p, q.p)), 0);
 });
+
+const SpatialMath = require('./spatial.js');
+test('inspection glass tracks the fixed pivots and real spherical surfaces of all three vehicles', () => {
+  for (const vehicle of Object.keys(O.vehicles)) {
+    const s = defaults();
+    s.vehicle = vehicle;
+    s.eyeHeight = O.vehicles[vehicle].eye;
+    for (const i of [0, 1, 2])
+      for (const angle of [-16, 0, 16])
+        for (const tilt of [-10, 0, 10]) {
+          const original = O.mirror(s, i);
+          Object.assign(s.mirrors[i], { angle, tilt });
+          const m = O.mirror(s, i);
+          const grid = SpatialMath.surface(m);
+          assert.deepEqual(grid[9][16].p, original.center);
+          for (const row of grid)
+            for (const { p } of row) {
+              const error = m.origin
+                ? O.len(O.sub(p, m.origin)) - m.radius
+                : O.dot(O.sub(p, m.center), m.n);
+              assert.ok(Math.abs(error) < 1e-12);
+            }
+          const { faces, lines } = SpatialMath.envelope(m, grid, 15);
+          assert.equal(faces.length % 3, 0);
+          assert.equal(lines.length % 2, 0);
+          for (const [x, up, z] of [...faces, ...lines]) {
+            assert.ok(Number.isFinite(x + up + z) && up >= -1e-10);
+          }
+        }
+  }
+});
+test('changing the viewing camera leaves the eye and optical solution intact', () => {
+  const s = defaults(),
+    r = O.evaluate(s);
+  const start = structuredClone(r);
+  for (const m of r.views) {
+    const { faces } = SpatialMath.envelope(m, SpatialMath.surface(m), 13);
+    assert.ok(faces.length > 0);
+    assert.deepEqual(SpatialMath.xyz(m.eye), [s.eyeX, s.eyeHeight, -0.23]);
+  }
+  assert.deepEqual(r, start);
+});
+test('perspective framing keeps both bounding boxes inside portrait and wide viewports', () => {
+  for (const aspect of [0.55, 1, 1.85, 3])
+    for (const yaw of [-1.04, 0, Math.PI / 2, Math.PI, -Math.PI / 2])
+      for (const elevation of [0.074, 0.45, 1.54]) {
+        const points = [];
+        for (const sign of [-1, 1])
+          for (const i of [-1, 1])
+            for (const j of [-1, 1])
+              for (const k of [-1, 1])
+                points.push([sign * 2.175 + i * 1.15, j * 0.91, sign * 12.5 + k * 2.775]);
+        const distance = SpatialMath.fit(points, yaw, elevation, 36, aspect);
+        assert.ok(distance > 0 && isFinite(distance));
+        for (const [x, y, z] of points) {
+          const sx = Math.sin(yaw),
+            cx = Math.cos(yaw),
+            sy = Math.sin(elevation),
+            cy = Math.cos(elevation);
+          const depth = distance - x * sx * cy - y * sy - z * cx * cy,
+            halfHeight = depth * Math.tan(Math.PI / 10);
+          assert.ok(depth > 0);
+          assert.ok(Math.abs(x * cx - z * sx) < halfHeight * aspect);
+          assert.ok(Math.abs(-x * sx * sy + y * cy - z * cx * sy) < halfHeight);
+        }
+      }
+});
+
+test('visible headlight cores and halos respond to the beam and mirror dimming', () => {
+  function sample(beam, dim = false) {
+    const s = defaults();
+    s.beam = beam;
+    s.mirrors[1].dim = dim;
+    const r = evaluate(s),
+      m = r.views[1];
+    const lux = r.lux;
+    const { width, height, data } = T.image(s, r, m);
+    assert.equal(r.lux, lux);
+    return m.paths.map(({ hit }) => {
+      const x = Math.round((0.5 + hit.u / m.width) * width),
+        y = Math.round((0.5 - hit.v / m.height) * height);
+      const pixel = (dx) => data[4 * (y * width + x + dx) + 2];
+      return { core: pixel(0), fringe: pixel(22) };
+    });
+  }
+  const off = sample(0),
+    low = sample(1),
+    high = sample(2),
+    dim = sample(1, true);
+  for (let i = 0; i < 2; i++) {
+    assert.ok(low[i].core >= 245);
+    assert.ok(low[i].core > dim[i].core && low[i].core > off[i].core);
+    assert.ok(high[i].fringe > low[i].fringe);
+    assert.ok(low[i].fringe > off[i].fringe && low[i].fringe > dim[i].fringe);
+  }
+});

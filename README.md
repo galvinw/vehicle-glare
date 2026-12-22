@@ -6,6 +6,18 @@ Explore which parts of a following vehicle reach a driver's eye through three mi
 
 **This is a numerical model for comparisons.** It has not been calibrated against a particular vehicle, headlamp or driver. It cannot determine whether someone will be blinded or certify that a driving setup is safe.
 
+## View the cars in 3D
+
+Open [3D orbit](https://galvinw.github.io/vehicle-glare/?view=orbit) or [Driver](https://galvinw.github.io/vehicle-glare/?view=driver). The camera bar also offers Top, Left, Right, Front and Rear. On smaller screens use the camera menu. WebGL 2 is required for 3D. The original overhead view and the three optical previews work without it.
+
+- Drag to turn the camera. Pinch, scroll or use the zoom buttons. With the scene focused, use arrow keys, plus, minus and Home.
+- Choose **Both cars** to frame the gap. Select a mirror to inspect the colored boundary of its field. In **Layers**, enable **See through body** to follow the gold paths through the cabin to the eye.
+- In **Driver**, select any mirror to face it. **Face road** looks through the windshield. Moving the camera never adjusts the physical eye or changes the reference gaze for the contrast calculation. **Top** restores the draggable plan and slice controls.
+
+The models use the vehicle dimensions, eye position, mirror pivots, lamp coordinates and reflected rays in metres. The driver camera maps each ray-traced image onto a sampled flat or spherical surface. Exterior views use colored glass for identification. Body styling, dashboard, mounts, city, lighting and shadows are illustrative. Optical clipping uses the openings and solids in model.js and trace.js. The near guardrail and an intervening car may be hidden when inspecting a single vehicle.
+
+The field boundary connects open cells of a 48 × 24 mirror grid, split by exit window and clipped to the ground or a finite display distance. It shows potential coverage, including space beyond the following car. The three mirror previews use first-hit visibility. The 3D road glow uses ground illuminance from available photometric samples. Use Top to inspect unsupported beam angles and blind spots.
+
 ## Left-seat setup
 
 Open **Left-seat setup** to preview changes before applying them. For a parked car, center the rear window from the normal driving position. Lean toward the left window for the left mirror and toward the center of the car for the right mirror. Use a sliver of your own car at the inside edge as a starting cue. Return to the driving position to check the handoff. Always check blind spots directly before changing lanes. See [NHTSA’s visual guide](https://www.nhtsa.gov/sites/nhtsa.gov/files/blindzoneglaremirrormethod.pdf) and the [Ontario driver handbook](https://www.ontario.ca/document/official-mto-drivers-handbook/getting-ready-drive).
@@ -51,6 +63,8 @@ The reflected light calculation uses the reverse problem. For a plane, the virtu
 
 Each table has 25 rows from −5° to +7° elevation by 0.5°, and 45 horizontal directions from −45° to +45° with finer sampling near the axis. The measured horizontal asymmetry is preserved. Aim rotates the photometric frame. The program interpolates bilinearly inside this grid. It never extrapolates a missing value as darkness. An unsupported visible sample makes the affected total **Unknown**. Off and blocked paths contribute zero. Aggregated data cannot resolve sharp individual beam cutoffs.
 
+For each mirror pixel that hits an emitting aperture, the display uses directional candela divided by projected area and multiplied by glass reflectance and window transmission. The visible luminance mask for each lamp drives a soft halo using three Gaussian widths in apparent angle. The exposure, halo widths and color are illustrative. They do not enter the illuminance or contrast calculation. The exterior camera uses a separate lamp marker with extra glow in measured directions.
+
 The orange car has two 160 × 70 mm uniformly emitting apertures spaced 1.38 m apart. Each is in the forward-facing plane of the car. The far-field distribution is divided equally among area samples. This is an assumed near-field representation, since spatially resolved luminance measurements are unavailable. The sample grid is 16 × 8 per lamp per mirror, refined to 48 × 24 for detected partial clipping. Sub-grid clipping may be missed.
 
 ### Light reaching the eye
@@ -80,12 +94,22 @@ The contrast result follows from adding the same veiling luminance to an object 
 
 Open index.html directly or serve the repository with `python3 -m http.server 8000`. GitHub Pages serves main at the root. There is no build step or third-party runtime request.
 
-Run `node --test test.cjs` with Node 22 or newer. Checks include measured anchor values, missing data, the analytic plane-mirror limit, an independent finite-difference solid-angle Jacobian for curved mirrors, aperture clipping, reciprocity, proportionality, numerical integration convergence, contrast conversion, 2,205 geometry configurations 90,720 sampled map point comparisons and all four image edges in 45 swivel and tilt combinations. These check software consistency. Experimental validation would require actual vehicle geometry, beam maps or source luminance, measured glass properties and a lux meter at the eye position.
+Run `node --test test.cjs` with Node 22 or newer. Checks include measured anchor values, missing data, the analytic plane-mirror limit, an independent finite-difference solid-angle Jacobian for curved mirrors, aperture clipping, reciprocity, proportionality, numerical integration convergence, contrast conversion, 2,205 geometry configurations, 90,720 sampled map point comparisons, all four image edges in 45 swivel and tilt combinations, camera framing, mirror surface geometry and lamp brightness changes. These check software consistency. Experimental validation would require actual vehicle geometry, beam maps or source luminance, measured glass properties and a lux meter at the eye position.
 
 - **photometry.js** contains numerical median candela samples and angular coordinates.
 - **model.js** solves optical paths, photometry and contrast.
 - **fit.js** implements parked eye positions, the visual cue and the lane sweep.
 - **trace.js** traces mirror images, map cross sections and incident light.
 - **scene.js**, **art.js** and **app.js** render the scene and connect inputs.
+
+- **vehicles.js** builds the procedural car interiors, exteriors and roadway.
+- **spatial.js** renders camera views, sampled glass, field boundaries and light paths.
+
+The checked-in WebGL bundle uses [Three.js r180](vendor/three-LICENSE.txt). To regenerate only that dependency in a clean checkout, run
+
+```sh
+npm install --no-save --no-package-lock three@0.180.0 esbuild@0.25.12
+npx esbuild vendor/entry.mjs --bundle --minify --format=iife --global-name=Engine --outfile=vendor/engine.js
+```
 
 Inter is bundled under the [SIL Open Font License](Inter-LICENSE.txt).

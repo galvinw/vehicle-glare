@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#101317" />
     <title>Mirror Lab · Vehicle glare simulator</title>
     <link rel="icon" href="mark.svg" />
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=orbit1" />
   </head>
   <body>
     <header>
@@ -25,6 +25,38 @@
             tabindex="0"
             aria-label="Road from above. Move the orange car by dragging it or using the arrow keys."
           ></canvas>
+          <canvas
+            id="space"
+            tabindex="0"
+            aria-label="3D car model. Drag or use arrow keys to turn. Use plus or minus to zoom."
+          ></canvas>
+          <div id="cameras" role="group" aria-label="Camera angle">
+            <button data-camera="map">Top</button>
+            <button data-camera="orbit"><i data-icon="cube"></i>3D orbit</button>
+            <button data-camera="left">Left</button>
+            <button data-camera="right">Right</button>
+            <button data-camera="front">Front</button>
+            <button data-camera="rear">Rear</button>
+            <button data-camera="driver">Driver</button>
+          </div>
+          <label id="compactCamera"
+            ><i data-icon="cube"></i
+            ><select id="camera" aria-label="Camera angle"></select
+            ><i data-icon="down"></i
+          ></label>
+          <div id="cameraTools">
+            <button id="frameCars" aria-pressed="false">Both cars</button>
+            <button id="straight">Face road</button>
+            <button id="farther" aria-label="Zoom out">−</button>
+            <button id="homeView" aria-label="Recenter camera" title="Recenter camera">
+              <i data-icon="focus"></i>
+            </button>
+            <button id="nearer" aria-label="Zoom in">+</button>
+          </div>
+          <span id="cameraHint"></span>
+          <span id="cameraError" role="alert" hidden
+            >3D requires WebGL 2. The top view and mirror controls are still available.</span
+          >
           <span id="probe" hidden></span>
           <div id="handle" aria-hidden="true"></div>
           <button id="status" aria-haspopup="dialog">
@@ -40,9 +72,14 @@
           </button>
           <div id="layers" hidden>
             <label><input type="checkbox" data-layer="light" />Illuminance at slice</label>
-            <label><input type="checkbox" data-layer="coverage" />Mirror coverage</label>
+            <label
+              ><input type="checkbox" data-layer="coverage" /><span id="coverageLabel"
+                >Mirror coverage</span
+              ></label
+            >
             <label><input type="checkbox" data-layer="blind" />Blind spots</label>
             <label><input type="checkbox" data-layer="paths" />Headlight paths</label>
+            <label id="cutaway"><input type="checkbox" id="xray" />See through body</label>
             <label><input type="checkbox" data-layer="distance" />Distance guide</label>
           </div>
           <div id="blindWarning" hidden></div>
@@ -308,7 +345,23 @@
         rel="noopener"
         >CIE 146 disability glare model ↗</a
       >
-      <h3>Explore the road</h3>
+      <h3>Explore in 3D</h3>
+      <p>
+        Drag to orbit, pinch or scroll to zoom, and choose Both cars to see the full gap. In Layers, turn
+        on See through body to inspect the path through the cabin. The colored surface outlines the
+        selected mirror’s field. Gold lines show sample headlight paths and violet indicates missing beam
+        data.
+      </p>
+      <p>
+        Driver places the camera at the modeled eye. Select a mirror to look at its reflection or choose
+        Face road for the windshield view. Only the eye controls move the driver. The body, dashboard and
+        street are approximations. The optics use the model’s window openings and mirror surfaces.
+      </p>
+      <p>
+        Headlight glow in the mirrors follows the visible emitting area and reflected brightness. The
+        size and color of the halo are illustrative. Use the lux and contrast readings for comparisons.
+      </p>
+      <h3>Explore the top view</h3>
       <p>
         Drag the orange car or use the arrow keys on the road. Distance runs from center to center along
         the road. The white car faces right on desktop and up on a phone. Move into another lane before
@@ -350,11 +403,14 @@
     </dialog>
     <script src="photometry.js"></script>
     <script src="model.js"></script>
-    <script src="trace.js"></script>
+    <script src="trace.js?v=orbit1"></script>
     <script src="art.js"></script>
     <script src="scene.js"></script>
     <script src="fit.js"></script>
-    <script src="app.js"></script>
+    <script src="vendor/engine.js"></script>
+    <script src="vehicles.js?v=orbit1"></script>
+    <script src="spatial.js?v=orbit1"></script>
+    <script src="app.js?v=orbit1"></script>
     <script src="guide.js"></script>
   </body>
 </html>

@@ -433,12 +433,71 @@ const Trace = ((Optics) => {
       }
     return (screens[m.i] = { key: m.key, rays, width, height });
   }
+  // The visible lamp mask is built from actual reflected ray hits, including
+  // partial clipping. Accumulate luminance moments separately for each source.
+  function emitter() {
+    return { power: 0, x: 0, y: 0, xx: 0, yy: 0 };
+  }
+  function deposit(light, x, y, L) {
+    light.power += L;
+    light.x += L * x;
+    light.y += L * y;
+    light.xx += L * x * x;
+    light.yy += L * y * y;
+  }
+  // Illustrative display bloom. Approximate the footprint of each visible
+  // aperture by its moments, then convolve with three normalized Gaussian
+  // lobes in apparent angle. This leaves photometry and visibility unchanged.
+  function bloom(data, width, height, m, light) {
+    if (!light.power) return;
+    const { power } = light,
+      cx = light.x / power,
+      cy = light.y / power;
+    const vx = Math.max(0, light.xx / power - cx * cx),
+      vy = Math.max(0, light.yy / power - cy * cy);
+    const { p } = ray(m, ((cx + 0.5) / width - 0.5) * m.width, (0.5 - (cy + 0.5) / height) * m.height);
+    const toEye = Optics.sub(m.eye, p),
+      distance = Optics.len(toEye);
+    const pixelsPerDegree = (basis, pitch) =>
+      (distance * Math.PI) /
+      180 /
+      (pitch * Math.sqrt(Math.max(0.01, 1 - (Optics.dot(basis, toEye) / distance) ** 2)));
+    const px = pixelsPerDegree(m.u, m.width / width),
+      py = pixelsPerDegree(m.w, m.height / height);
+    for (const [degrees, weight, green, blue] of [
+      [1.85, 3.6, 0.78, 0.46],
+      [0.72, 5.3, 0.86, 0.6],
+      [0.205, 6.4, 0.95, 0.81],
+    ]) {
+      const sx = Math.sqrt(vx + (px * degrees) ** 2),
+        sy = Math.sqrt(vy + (py * degrees) ** 2);
+      const peak = (weight * power) / (10000 * 2 * Math.PI * sx * sy);
+      const lo = Math.max(0, Math.floor(cx - 4 * sx)),
+        hi = Math.min(width - 1, Math.ceil(cx + 4 * sx));
+      const horizontal = new Float32Array(hi - lo + 1);
+      for (let x = lo; x <= hi; x++) horizontal[x - lo] = Math.exp(-0.5 * ((x - cx) / sx) ** 2);
+      for (let y = Math.max(0, Math.floor(cy - 4 * sy)); y <= Math.min(height - 1, cy + 4 * sy); y++) {
+        const row = peak * Math.exp(-0.5 * ((y - cy) / sy) ** 2);
+        if (row < 0.001) continue;
+        for (let x = lo; x <= hi; x++) {
+          const k = (x + y * width) * 4;
+          const e = row * horizontal[x - lo];
+          if (e < 0.001) continue;
+          const alpha = 1 - Math.exp(-e);
+          data[k] += (255 - data[k]) * alpha;
+          data[k + 1] += (255 - data[k + 1]) * alpha * green;
+          data[k + 2] += (255 - data[k + 2]) * alpha * blue;
+        }
+      }
+    }
+  }
   // A material-color display of the first hit. Only light measurements are in SI units.
   // Geometry sampling is independent of screen DPI and canvas size.
   function image(s, r, m) {
     const { width, height, rays } = cache(m),
       boxes = geometry(s);
     const data = new Uint8ClampedArray(width * height * 4);
+    const lights = [emitter(), emitter()];
     const scale = Math.sqrt((m.rho * m.tau) / 0.64);
     let count = 0;
     for (let i = 0; i < rays.length; i++) {
@@ -472,11 +531,12 @@ const Trace = ((Optics) => {
             green = 96;
             blue = 104;
           } else {
-            const L = cd / (lampW * lampH * d.y);
-            const value = 255 * (1 - Math.exp(-Math.sqrt((L * m.rho * m.tau) / 3000)));
+            const L = (cd * m.rho * m.tau) / (lampW * lampH * d.y);
+            deposit(lights[obj.lamp], i % width, Math.floor(i / width), L);
+            const value = 255 * (1 - Math.exp(-Math.sqrt(L / 650)));
             data[k] = value;
-            data[k + 1] = value * 0.97;
-            data[k + 2] = value * 0.86;
+            data[k + 1] = value * 0.995;
+            data[k + 2] = value * 0.96;
             continue;
           }
         } else if (face === 2) {
@@ -553,6 +613,7 @@ const Trace = ((Optics) => {
       data[k + 1] = green * scale;
       data[k + 2] = blue * scale;
     }
+    for (const light of lights) bloom(data, width, height, m, light);
     return { data, width, height, visible: count > 0 || m.paths.some((p) => p.hit) };
   }
   return { image, section, illuminance, geometry, hitCar };

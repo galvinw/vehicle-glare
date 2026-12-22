@@ -2,6 +2,8 @@
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const icons = {
+  cube: 'M12 2 2 7v10l10 5 10-5V7L12 2ZM2 7l10 5 10-5M12 12v10M7 4.5l10 5',
+  focus: 'M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   help: 'M12 21a9 9 0 1 0 0-18 9 9 0 1 0 0 18M9.5 9a2.6 2.6 0 1 1 3.6 2.4Q12 12 12 13.5M12 16h.01',
   undo: 'M3 5v6h6M3.5 11a8.5 8.5 0 1 1 1.7 6',
   sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v3m0 16v3M1 12h3m16 0h3M4.3 4.3l2 2m11.4 11.4 2 2M4.3 19.7l2-2M17.7 6.3l2-2',
@@ -36,16 +38,19 @@ function render() {
   pending = false;
   const r = Optics.evaluate(s),
     m = selected();
-  Render.road(road, s, r, drag);
+
   current = r;
   $('#probe').hidden = true;
-  const [left, top, width, height] = Render.bounds(s);
-  Object.assign($('#handle').style, {
-    left: left + 'px',
-    top: top + 'px',
-    width: width + 'px',
-    height: height + 'px',
-  });
+  if (Spatial.isMap()) {
+    Render.road(road, s, r, drag);
+    const [left, top, width, height] = Render.bounds(s);
+    Object.assign($('#handle').style, {
+      left: left + 'px',
+      top: top + 'px',
+      width: width + 'px',
+      height: height + 'px',
+    });
+  }
   $$('#previews button').forEach((el, i) => {
     const view = r.views[i],
       label = el.querySelector('small');
@@ -54,6 +59,7 @@ function render() {
       view.lux === null ? 'Unknown' : view.lux ? lx(view.lux) : view.visible ? 'In view' : 'Out of view';
     label.classList.toggle('lit', view.lux > 0);
   });
+  if (!Spatial.isMap()) Spatial.sync(s, r);
   for (const [group, value] of [
     ['vehicle', s.vehicle],
     ['beam', s.beam],
@@ -177,6 +183,7 @@ $$('[data-view]').forEach(
   (b) =>
     (b.onclick = () => {
       s.active = +b.dataset.view;
+      Spatial.faceMirror();
       update();
     }),
 );
@@ -233,6 +240,7 @@ document.addEventListener('keydown', (e) => {
 });
 $('#reset').onclick = () => {
   s = Optics.defaults();
+  Spatial.reset();
   $$('details').forEach((el) => (el.open = false));
   layers(false);
   $('aside').scrollTop = 0;
@@ -342,4 +350,5 @@ new ResizeObserver(update).observe($('#visual'));
 new ResizeObserver(update).observe($('#road'));
 document.fonts.ready.then(update);
 Object.values(Art.cars).forEach((image) => (image.onload = update));
+Spatial.init(update);
 render();
